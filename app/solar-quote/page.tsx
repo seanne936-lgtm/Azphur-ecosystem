@@ -894,22 +894,337 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
     setIsAuthorizedCustomer(false);
   };
 
+  // --- Solo presentazione: effetti allo scroll. Nessuna logica di business, nessuno stato. ---
+  useEffect(() => {
+    const html = document.documentElement;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || typeof IntersectionObserver === 'undefined') return;
+    html.classList.add('az-fx');
+    return () => {
+      html.classList.remove('az-fx');
+      html.style.removeProperty('--az-scroll');
+      html.style.removeProperty('--az-nav');
+    };
+  }, []);
+
+  useEffect(() => {
+    const html = document.documentElement;
+    if (!mounted || !html.classList.contains('az-fx')) return;
+    let cleanup = () => {};
+    try {
+      const selectors = [
+        '.quote-request-steps > div', '.login-header', '.quote-form-section-title', '.quote-request-form .input-group',
+        '.az-quote-card', '.az-partner-box', '.deal-room-panel', '.az-pay-stage'
+      ];
+      const seen = new WeakSet<Element>();
+      const io = new IntersectionObserver((entries) => {
+        let i = 0;
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const el = entry.target as HTMLElement;
+          el.style.setProperty('--d', `${Math.min(i, 5) * 80}ms`);
+          el.classList.add('is-in');
+          io.unobserve(el);
+          i += 1;
+        });
+      }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+      const observeAll = () => {
+        document.querySelectorAll(selectors.join(',')).forEach((el) => {
+          if (seen.has(el)) return;
+          seen.add(el);
+          io.observe(el);
+        });
+      };
+
+      let raf = 0;
+      const update = () => {
+        raf = 0;
+        const max = html.scrollHeight - window.innerHeight;
+        html.style.setProperty('--az-scroll', (max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0).toFixed(4));
+        html.style.setProperty('--az-nav', Math.min(1, window.scrollY / 160).toFixed(3));
+        const form = document.querySelector<HTMLElement>('.quote-request-form');
+        if (form) {
+          const r = form.getBoundingClientRect();
+          form.style.setProperty('--form-p', Math.min(1, Math.max(0, (window.innerHeight * 0.65 - r.top) / Math.max(1, r.height))).toFixed(4));
+        }
+      };
+      const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+
+      observeAll();
+      update();
+      window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('resize', onScroll);
+      const root = document.querySelector('.quote-screen');
+      const mo = new MutationObserver(() => { observeAll(); onScroll(); });
+      if (root) mo.observe(root, { childList: true, subtree: true });
+
+      // rete di sicurezza: se per qualsiasi motivo un elemento visibile resta nascosto, lo mostra.
+      const safety = window.setTimeout(() => {
+        document.querySelectorAll<HTMLElement>(selectors.join(',')).forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (!el.classList.contains('is-in') && r.top < window.innerHeight && r.bottom > 0) el.classList.add('is-in');
+        });
+      }, 2500);
+
+      cleanup = () => {
+        window.clearTimeout(safety);
+        if (raf) cancelAnimationFrame(raf);
+        window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('resize', onScroll);
+        io.disconnect();
+        mo.disconnect();
+        document.querySelectorAll('.is-in').forEach((el) => el.classList.remove('is-in'));
+      };
+    } catch (err) {
+      html.classList.remove('az-fx');
+    }
+    return () => cleanup();
+  }, [mounted]);
+
   if (!mounted) return null;
   return (
     <div className="az-premium-canvas quote-screen">
       <style jsx global>{`
-        html, body { background-color: #f0f9fa !important; margin: 0; padding: 0; min-width: 320px; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif; box-sizing: border-box; width: 100%; overflow-x: hidden; }
-        .az-premium-canvas { background-color: #f0f9fa; min-height: 100vh; color: #1d1d1f; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; overflow-x: hidden; }
-        
-        /* Mobile-first responsive navigation adjustments */
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap');
+
+        /* Corporate pass: navy / cyan / panna. Solo stile e movimento, nessuna modifica ai flussi. */
+        html, body {
+          background-color: #f7f2e8 !important;
+          background-image: linear-gradient(rgba(10, 31, 61, .045) 1px, transparent 1px), linear-gradient(90deg, rgba(10, 31, 61, .045) 1px, transparent 1px) !important;
+          background-size: 56px 56px !important;
+          margin: 0; padding: 0; min-width: 320px;
+          font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+          box-sizing: border-box; width: 100%; overflow-x: hidden; overflow-x: clip;
+        }
+        .quote-screen {
+          --navy: #0a1f3d; --navy-2: #12305a; --cyan: #06b6d4; --cyan-d: #0891b2; --cyan-soft: #e1f4f7; --cyan-mid: #bfe9f0;
+          --cream: #f7f2e8; --cream-2: #fbf8f1; --line: rgba(10, 31, 61, .14); --line-soft: rgba(10, 31, 61, .08); --text: #3b4a63;
+          --display: "Plus Jakarta Sans", "Inter", sans-serif;
+          position: relative; z-index: 1; background: transparent; min-height: 100vh; color: var(--navy);
+          display: flex; flex-direction: column; width: 100%; box-sizing: border-box; overflow-x: hidden; overflow-x: clip;
+        }
+        .quote-screen ::selection { background: var(--cyan); color: var(--navy); }
+        .quote-screen h2, .quote-screen h3, .quote-screen h4 { font-family: var(--display); }
+
+        /* barra di avanzamento + aloni che seguono lo scroll */
+        .quote-screen::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 2001; pointer-events: none; transform-origin: 0 50%; transform: scaleX(var(--az-scroll, 0)); background: linear-gradient(90deg, var(--navy-2), var(--cyan)); box-shadow: 0 0 12px rgba(6, 182, 212, .7); }
+        .quote-screen::after { content: ""; position: fixed; right: -16vw; bottom: -18vw; width: 52vw; height: 52vw; border-radius: 50%; z-index: 0; pointer-events: none; background: radial-gradient(closest-side, rgba(18, 48, 90, .20), transparent 72%); transform: translateY(calc(var(--az-scroll, 0) * 14vh)); }
+        .quote-screen .glow-sphere { position: fixed; top: 6%; left: 50%; width: 90vw; height: 50vw; transform: translate(-50%, calc(var(--az-scroll, 0) * -16vh)); background: radial-gradient(closest-side, rgba(6, 182, 212, .20), rgba(6, 182, 212, .06) 55%, transparent 74%); z-index: 0; pointer-events: none; }
+
+        /* ---------- NAV ---------- */
+        .quote-screen .nav-minimal-lux {
+          display: flex; justify-content: space-between; align-items: center;
+          padding: 14px max(20px, calc((100% - 1400px) / 2 + 24px)) !important;
+          max-width: none; width: 100%; margin: 0; position: sticky; top: 0; z-index: 50; box-sizing: border-box; gap: 15px;
+          background: rgba(251, 248, 241, .8); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
+          border-bottom: 1px solid var(--line); box-shadow: 0 14px 34px rgba(10, 31, 61, calc(var(--az-nav, 0) * .12));
+          animation: azDrop .8s cubic-bezier(.2, .9, .3, 1) backwards;
+        }
+        .quote-screen .logo-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+        .quote-screen .logo-group img { transition: transform .35s cubic-bezier(.2, 1.4, .4, 1); }
+        .quote-screen .logo-group img:hover { transform: scale(1.07) rotate(-3deg); }
+        .quote-screen .status-orb { width: 8px; height: 8px; background: var(--cyan); border-radius: 50%; margin-left: 6px; flex-shrink: 0; animation: azPing 2s ease-out infinite; }
+        .quote-screen .op-status-tag { font-family: "JetBrains Mono", monospace; color: var(--navy); background: var(--cyan-soft); border: 1px solid rgba(8, 145, 178, .3); padding: 3px 9px; border-radius: 999px; margin-left: 6px; font-weight: 800; letter-spacing: .6px; white-space: nowrap; }
+        .quote-screen .system-status { font-size: 8px; color: var(--cyan-d); margin-left: 4px; font-family: "JetBrains Mono", monospace; font-weight: 800; letter-spacing: .7px; }
+        .quote-screen .nav-items { display: flex; align-items: center; gap: 10px; }
+        .quote-screen .btn-cyan-outline { background: transparent; border: 1px solid rgba(10, 31, 61, .28); color: var(--navy); padding: 8px 16px; border-radius: 100px; cursor: pointer; font-weight: 800; font-size: 10px; letter-spacing: 1px; white-space: nowrap; transition: transform .2s ease, box-shadow .2s ease, background .2s ease, border-color .2s ease, color .2s ease; }
+        .quote-screen .btn-cyan-outline:hover { background: var(--cyan-soft); border-color: var(--cyan); transform: translateY(-2px); box-shadow: 0 10px 22px rgba(6, 182, 212, .22); }
+        .quote-screen .nav-items > .btn-cyan-outline { background: var(--navy); border-color: var(--navy); color: #fff; }
+        .quote-screen .nav-items > .btn-cyan-outline:hover { background: var(--cyan); border-color: var(--cyan); color: var(--navy); }
+        .quote-screen .btn-logout { padding: 5px 10px; }
+        .quote-screen .btn-logout:hover { background: var(--navy); border-color: var(--navy); color: #fff; box-shadow: none; }
+        .quote-screen .exit-btn-lux { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid rgba(10, 31, 61, .28); color: var(--navy); padding: 9px 18px; border-radius: 100px; font-size: 11px; font-weight: 800; letter-spacing: .4px; text-decoration: none; text-transform: uppercase; transition: background .2s ease, transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+        .quote-screen .exit-btn-lux:hover { background: var(--cyan-soft); border-color: var(--cyan); transform: translateX(-3px); box-shadow: 0 10px 22px rgba(6, 182, 212, .2); }
+        .quote-screen .user-badge-zone { display: flex; align-items: center; gap: 8px; background: rgba(255, 255, 255, .8); border: 1px solid var(--line); padding: 4px 10px; border-radius: 50px; flex-wrap: wrap; justify-content: center; }
+        .quote-screen .user-email-tag { font-size: 10px; font-weight: 700; color: var(--navy-2); font-family: "JetBrains Mono", monospace; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        /* ---------- STATO CARICAMENTO QUOTE ---------- */
+        .quote-screen .quotes-status { display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; margin: 14px auto 4px; padding: 9px 18px; background: #fff; border: 1px solid rgba(8, 145, 178, .35); border-radius: 100px; color: var(--cyan-d); font-size: 11px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; box-shadow: 0 10px 24px rgba(10, 31, 61, .08); position: relative; z-index: 10; animation: azRise .5s cubic-bezier(.2, .8, .2, 1) backwards; }
+        .quote-screen .quotes-status.is-done { color: var(--navy); }
+        .quote-screen .qs-spinner { width: 16px; height: 16px; border: 2.5px solid rgba(8, 145, 178, .2); border-top-color: var(--cyan-d); border-radius: 50%; animation: azSpin .8s linear infinite; flex-shrink: 0; }
+        .quote-screen .qs-check { width: 18px; height: 18px; flex-shrink: 0; }
+        .quote-screen .qs-check circle { fill: var(--cyan-d); }
+        .quote-screen .qs-check path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; stroke-dashoffset: 20; animation: azDraw .35s ease-out .05s forwards; }
+
+        /* ---------- CARD / BOX ---------- */
+        .quote-screen .center-content { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 16px; z-index: 1; width: 100%; box-sizing: border-box; gap: 24px; }
+        .quote-screen .login-box-premium {
+          position: relative; background: radial-gradient(520px 260px at 100% 0%, rgba(6, 182, 212, .14), transparent 70%), linear-gradient(135deg, var(--cream-2) 0%, #fff 100%);
+          padding: 30px; border-radius: 26px; border: 1px solid var(--line); width: 100%; max-width: 460px; text-align: left; box-shadow: 0 24px 60px rgba(10, 31, 61, .10); box-sizing: border-box;
+        }
+        .quote-screen .login-box-premium::before { content: ""; position: absolute; left: 26px; right: 26px; top: 0; height: 3px; border-radius: 0 0 3px 3px; background: linear-gradient(90deg, transparent, var(--cyan), transparent); background-size: 200% 100%; animation: azScan 5s ease-in-out infinite; pointer-events: none; }
+        .quote-screen .dashboard-box { max-width: 960px !important; width: 100%; }
+        .quote-screen .form-inflow-box { max-width: 900px !important; animation: azRise .9s cubic-bezier(.2, .8, .2, 1) backwards; }
+        .quote-screen .phase-label { display: flex; align-items: center; gap: 8px; font: 800 9px "JetBrains Mono", monospace; color: var(--cyan-d); letter-spacing: 1.6px; margin-bottom: 12px; }
+        .quote-screen .phase-label::before { content: ""; width: 18px; height: 2px; border-radius: 2px; background: var(--cyan); flex: 0 0 auto; }
+        .quote-screen .text-cyan { display: inline; color: var(--navy) !important; font-family: var(--display); font-size: 24px; font-weight: 800; letter-spacing: -.8px; margin: 0; background: linear-gradient(transparent 64%, rgba(6, 182, 212, .32) 64% 92%, transparent 92%) no-repeat; background-size: 0% 100%; animation: azSweep 1s .45s cubic-bezier(.6, 0, .2, 1) forwards; }
+        .quote-screen .login-desc { font-size: 12px; color: var(--text); margin: 8px 0 20px; line-height: 1.55; font-weight: 500; }
+
+        /* ---------- INPUT ---------- */
+        .quote-screen .input-group { padding: 12px; border: 1px solid var(--line-soft); border-radius: 14px; background: rgba(255, 255, 255, .72); transition: border-color .25s ease, box-shadow .25s ease, background .25s ease; }
+        .quote-screen .input-group + .input-group { margin-top: 10px !important; }
+        .quote-screen .input-group:hover { border-color: rgba(6, 182, 212, .35); }
+        .quote-screen .input-group:focus-within { border-color: rgba(6, 182, 212, .6); background: #fff; box-shadow: 0 12px 28px rgba(8, 145, 178, .12); }
+        .quote-screen .input-group label { font-size: 9px; color: var(--cyan-d); font-weight: 900; letter-spacing: 1.5px; display: block; margin-bottom: 6px; transition: color .2s ease; }
+        .quote-screen .input-group:focus-within > label { color: var(--navy); }
+        .quote-screen .input-group input, .quote-screen .select-lux, .quote-screen .input-group textarea { width: 100%; padding: 12px; background: rgba(255, 255, 255, .92); border: 1px solid rgba(8, 145, 178, .3); border-radius: 10px; color: var(--navy); font-size: 12px; font-weight: 600; box-sizing: border-box; transition: border-color .2s ease, box-shadow .2s ease; }
+        .quote-screen .input-group textarea { border: 1px solid rgba(8, 145, 178, .3) !important; border-radius: 10px !important; padding: 12px !important; font-family: inherit; }
+        .quote-screen .input-group input:focus, .quote-screen .select-lux:focus, .quote-screen .input-group textarea:focus { outline: none; border-color: var(--cyan-d) !important; box-shadow: 0 0 0 4px rgba(6, 182, 212, .16); }
+        .quote-screen .select-lux { appearance: none; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path fill='%230891b2' d='M0 0l5 5 5-5z'/></svg>"); background-repeat: no-repeat; background-position: right 12px center; }
+
+        /* ---------- BOTTONI ---------- */
+        .quote-screen .login-btn-premium { position: relative; overflow: hidden; background: var(--navy); color: #fff; padding: 14px; border-radius: 12px; font-weight: 900; border: none; cursor: pointer; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; width: 100%; margin-top: 15px; box-sizing: border-box; min-height: 44px; box-shadow: 0 10px 22px rgba(10, 31, 61, .22); transition: transform .18s ease, box-shadow .18s ease, background .18s ease, opacity .18s ease; }
+        .quote-screen .login-btn-premium:hover:not(:disabled) { background: var(--navy-2); transform: translateY(-2px); box-shadow: 0 16px 30px rgba(6, 182, 212, .28); }
+        .quote-screen .login-btn-premium::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .28) 50%, transparent 70%); transform: translateX(-120%); }
+        .quote-screen .login-btn-premium:hover:not(:disabled)::after { transform: translateX(120%); transition: transform .8s ease; }
+        .quote-screen .login-btn-premium[aria-busy="true"]::after { transform: none; transition: none; background: repeating-linear-gradient(110deg, transparent 0 18px, rgba(255, 255, 255, .18) 18px 36px); background-size: 72px 100%; animation: azStripe 1s linear infinite; }
+        .quote-screen .quote-request-form .login-btn-premium:not(:disabled) { animation: azGlow 2.8s ease-in-out infinite; }
+        .quote-screen button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+        .quote-screen button:not(:disabled):active { transform: translateY(1px) scale(.99); }
+        .quote-screen button:disabled { cursor: wait !important; opacity: .72; }
+        .quote-screen button:focus-visible, .quote-screen a:focus-visible { outline: 3px solid rgba(6, 182, 212, .45); outline-offset: 2px; }
+
+        /* ---------- STATUS / VUOTI ---------- */
+        .quote-screen .mono { font-family: "JetBrains Mono", monospace; font-size: 11px; }
+        .quote-screen .status-tag { font-size: 8px; padding: 5px 10px; border-radius: 999px; font-weight: 900; text-transform: uppercase; letter-spacing: .45px; display: inline-block; }
+        .quote-screen .status-tag::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+        .quote-screen .status-tag.closed { background: var(--cyan-soft); color: #0b6e83; border: 1px solid rgba(8, 145, 178, .3); }
+        .quote-screen .status-tag.closed::before { background: var(--cyan-d); }
+        .quote-screen .status-tag.pending_provider_acceptance { background: #f8efd6; color: #6b4e16; border: 1px solid rgba(107, 78, 22, .22); }
+        .quote-screen .status-tag.pending_provider_acceptance::before { background: #c58a1b; animation: azBlink 1.4s ease-in-out infinite; }
+        .quote-screen .no-records { padding: 20px; text-align: center; font-weight: 700; color: #64748b; background: #fff; border-radius: 16px; border: 1px solid var(--line-soft); }
+        .quote-screen .system-ops-label { font-size: 9px; font-weight: 900; color: var(--cyan-d); letter-spacing: 2px; text-align: center; margin: 15px 0; animation: azBlink 1.4s ease-in-out infinite; }
+        .quote-screen .quotes-table-wrapper { width: 100%; overflow-x: auto; margin-top: 15px; padding: 6px 4px 10px; border: none; background: transparent; }
+
+        /* ---------- CARD RICHIESTA ---------- */
+        .quote-screen .az-quote-card { position: relative; background: #fff !important; border: 1px solid var(--line) !important; border-radius: 22px !important; box-shadow: 0 16px 40px rgba(10, 31, 61, .08); transition: transform .25s cubic-bezier(.2, 1.1, .3, 1), box-shadow .25s ease, border-color .25s ease; }
+        .quote-screen .az-quote-card:hover { transform: translateY(-3px); box-shadow: 0 26px 56px rgba(10, 31, 61, .13); border-color: rgba(6, 182, 212, .45) !important; }
+        .quote-screen .az-partner-box { background: linear-gradient(180deg, #fff, var(--cream-2)) !important; border-radius: 16px !important; transition: transform .22s ease, box-shadow .22s ease; }
+        .quote-screen .az-partner-box--provider { border: 1px solid rgba(6, 182, 212, .5) !important; }
+        .quote-screen .az-partner-box--installer { border: 1px solid rgba(18, 48, 90, .38) !important; }
+        .quote-screen .az-partner-box:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(10, 31, 61, .10); }
+        .quote-screen .az-candidate { border-radius: 12px !important; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+        .quote-screen .az-candidate:hover { transform: translateX(3px); box-shadow: 0 10px 22px rgba(10, 31, 61, .10); border-color: var(--cyan) !important; }
+        .quote-screen .az-candidate button { transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
+        .quote-screen .az-candidate button:hover { transform: translateY(-1px); box-shadow: 0 8px 16px rgba(10, 31, 61, .18); filter: brightness(1.08); }
+        .quote-screen .az-proposal-btn { border-radius: 8px !important; transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }
+        .quote-screen .az-proposal-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 16px rgba(10, 31, 61, .12); }
+        .quote-screen .az-assigned-card { background: linear-gradient(135deg, #fff, var(--cyan-soft)) !important; border-radius: 12px !important; box-shadow: 0 8px 20px rgba(6, 182, 212, .14); animation: azPopIn .6s cubic-bezier(.2, 1.2, .3, 1) backwards; }
+        .quote-screen .az-awaiting { border: 1px dashed rgba(8, 145, 178, .45) !important; border-radius: 12px !important; animation: azBreathe 2.8s ease-in-out infinite; }
+
+        /* ---------- DEAL ROOM ---------- */
+        .quote-screen .deal-room-panel { position: relative; background: linear-gradient(180deg, #f2fbfd 0%, #fff 38%) !important; border: 1px solid rgba(6, 182, 212, .5) !important; border-radius: 20px !important; box-shadow: 0 18px 40px rgba(8, 145, 178, .10); }
+        .quote-screen .deal-room-intro { margin: 5px 0 0; max-width: 560px; color: #60758a; font-size: 10px; line-height: 1.45; }
+        .quote-screen .deal-room-timeline { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 14px 13px; margin: 0 0 18px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+        .quote-screen .deal-room-step { position: relative; min-width: 0; color: #8b9baa; font-size: 9px; font-weight: 800; text-align: center; line-height: 1.3; }
+        .quote-screen .deal-room-step b { position: relative; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; margin: 0 auto 5px; border-radius: 50%; background: #edf2f3; color: #78909c; font-size: 9px; transition: background .3s ease, color .3s ease; }
+        .quote-screen .deal-room-step:not(:first-child)::before { content: ""; position: absolute; top: 10px; left: calc(-50% + 3px); width: calc(100% - 14px); height: 2px; border-radius: 2px; background: #dce7ea; }
+        .quote-screen .deal-room-step.is-complete::before, .quote-screen .deal-room-step.is-active::before { background: linear-gradient(90deg, var(--cyan-d), var(--cyan)); transform-origin: left; animation: azLineGrow .8s .2s ease-out backwards; }
+        .quote-screen .deal-room-step.is-complete, .quote-screen .deal-room-step.is-active { color: var(--navy-2); }
+        .quote-screen .deal-room-step.is-complete b { background: var(--navy); color: #67e8f9; }
+        .quote-screen .deal-room-step.is-active b { background: var(--cyan-soft); color: var(--navy); animation: azRing 2s ease-out infinite; }
+        .quote-screen .az-chat-box { border: 1px solid var(--line) !important; border-radius: 16px !important; box-shadow: 0 12px 28px rgba(10, 31, 61, .08); animation: azRise .45s cubic-bezier(.2, .8, .2, 1) backwards; }
+        .quote-screen .az-chat-box > div > div > span { animation: azMsgIn .35s ease-out backwards; }
+
+        /* ---------- PAGAMENTI ---------- */
+        .quote-screen .az-pay-flow { background: #fff !important; border: 1px solid rgba(6, 182, 212, .5) !important; border-radius: 18px !important; box-shadow: 0 14px 32px rgba(10, 31, 61, .08); }
+        .quote-screen .az-test-banner { background-image: repeating-linear-gradient(-45deg, rgba(107, 78, 22, .07) 0 8px, transparent 8px 16px) !important; border: 1px dashed rgba(107, 78, 22, .35); }
+        .quote-screen .az-pay-stage { background: linear-gradient(180deg, #fff, var(--cream-2)) !important; border-radius: 14px !important; transition: transform .22s ease, box-shadow .22s ease; }
+        .quote-screen .az-pay-stage--down { border: 1px solid rgba(6, 182, 212, .5) !important; }
+        .quote-screen .az-pay-stage--final { border: 1px solid rgba(18, 48, 90, .4) !important; }
+        .quote-screen .az-pay-stage:hover { transform: translateY(-3px); box-shadow: 0 16px 32px rgba(10, 31, 61, .10); }
+
+        /* ---------- FORM RICHIESTA ---------- */
+        .quote-screen .quote-request-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; padding: 14px 0 20px; margin-bottom: 18px; border-bottom: 1px solid var(--line-soft); }
+        .quote-screen .quote-request-steps div { display: flex; align-items: flex-start; gap: 10px; color: var(--text); font-size: 10.5px; font-weight: 700; line-height: 1.35; }
+        .quote-screen .quote-request-steps b, .quote-screen .quote-form-section-title > span { display: grid; flex: 0 0 auto; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--navy); color: #67e8f9; font: 800 10px "JetBrains Mono", monospace; }
+        .quote-screen .quote-request-form { position: relative; display: flex; flex-direction: column; gap: 10px; }
+        .quote-screen .quote-request-form::before { content: ""; position: absolute; left: -18px; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: rgba(10, 31, 61, .08); }
+        .quote-screen .quote-request-form::after { content: ""; position: absolute; left: -18px; top: 6px; width: 2px; border-radius: 2px; height: calc((100% - 12px) * var(--form-p, 0)); background: linear-gradient(180deg, var(--cyan-d), var(--cyan)); box-shadow: 0 0 10px rgba(6, 182, 212, .6); }
+        .quote-screen .quote-form-section-title { display: flex; align-items: center; gap: 10px; padding: 10px 0 2px; margin-top: 7px; }
+        .quote-screen .quote-form-section-title strong { display: block; color: var(--navy); font-size: 12px; font-family: var(--display); }
+        .quote-screen .quote-form-section-title small { display: block; margin-top: 2px; color: #64748b; font-size: 10px; line-height: 1.35; }
+        .quote-screen .quote-photo-section { margin-top: 26px !important; padding-top: 20px !important; }
+        .quote-screen .quote-request-form .input-group { margin-top: 0 !important; }
+        .quote-screen .az-file-btn { background: var(--cyan-soft) !important; border: 1px solid rgba(8, 145, 178, .35) !important; border-radius: 100px !important; color: var(--navy) !important; transition: transform .2s ease, background .2s ease, box-shadow .2s ease; }
+        .quote-screen .az-file-btn::before { content: "↑"; margin-right: 6px; font-weight: 900; color: var(--cyan-d); }
+        .quote-screen .az-file-btn:hover { background: var(--cyan-mid) !important; transform: translateY(-2px); box-shadow: 0 8px 18px rgba(6, 182, 212, .22); }
+        .quote-screen .quote-photo-section img { border-radius: 10px !important; border: 2px solid #fff !important; box-shadow: 0 6px 14px rgba(10, 31, 61, .18); transition: transform .25s cubic-bezier(.2, 1.4, .4, 1); animation: azThumb .45s cubic-bezier(.2, 1.4, .4, 1) backwards; }
+        .quote-screen .quote-photo-section img:hover { transform: scale(1.12) rotate(-2deg); }
+        .quote-screen .quote-photo-section button[type="button"] { transition: transform .15s ease; }
+        .quote-screen .quote-photo-section button[type="button"]:hover { transform: scale(1.15); }
+        .quote-screen .az-review-btn { background: transparent !important; color: var(--navy) !important; border: 1.5px dashed rgba(8, 145, 178, .65) !important; transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+        .quote-screen .az-review-btn::after { content: " →"; display: inline-block; transition: transform .2s ease; }
+        .quote-screen .az-review-btn:hover { background: var(--cyan-soft) !important; border-style: solid !important; transform: translateY(-2px); }
+        .quote-screen .az-review-btn:hover::after { transform: translateX(5px); }
+        .quote-screen .az-ready-note { animation: azRise .4s ease-out backwards; }
+        .quote-screen .success-panel { text-align: center; padding: 10px 0; font-weight: 600; }
+        .quote-screen .success-panel .phase-label { justify-content: center; }
+        .quote-screen .success-panel::before { content: ""; display: block; width: 68px; height: 68px; margin: 4px auto 16px; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='30' fill='%23e1f4f7' stroke='%230891b2' stroke-width='2'/><path d='M19 33l9 9 17-19' fill='none' stroke='%230a1f3d' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat; filter: drop-shadow(0 10px 18px rgba(6, 182, 212, .35)); animation: azPop .7s cubic-bezier(.2, 1.5, .4, 1) backwards; }
+        .quote-screen .success-tag { color: var(--cyan-d) !important; }
+        .quote-screen .fade-in { animation: azFade .4s cubic-bezier(.2, .8, .2, 1); }
+
+        /* ---------- REVEAL ALLO SCROLL (attivo solo se html.az-fx) ---------- */
+        html.az-fx .quote-screen .quote-request-steps > div:not(.is-in),
+        html.az-fx .quote-screen .login-header:not(.is-in),
+        html.az-fx .quote-screen .quote-form-section-title:not(.is-in),
+        html.az-fx .quote-screen .quote-request-form .input-group:not(.is-in),
+        html.az-fx .quote-screen .az-quote-card:not(.is-in),
+        html.az-fx .quote-screen .az-partner-box:not(.is-in),
+        html.az-fx .quote-screen .deal-room-panel:not(.is-in),
+        html.az-fx .quote-screen .az-pay-stage:not(.is-in) { opacity: 0; }
+        html.az-fx .quote-screen .quote-request-steps > div.is-in,
+        html.az-fx .quote-screen .login-header.is-in,
+        html.az-fx .quote-screen .quote-form-section-title.is-in,
+        html.az-fx .quote-screen .quote-request-form .input-group.is-in { animation: azRise .85s cubic-bezier(.2, .8, .2, 1) var(--d, 0ms) backwards; }
+        html.az-fx .quote-screen .az-quote-card.is-in,
+        html.az-fx .quote-screen .az-partner-box.is-in,
+        html.az-fx .quote-screen .deal-room-panel.is-in,
+        html.az-fx .quote-screen .az-pay-stage.is-in { animation: azFocus .9s cubic-bezier(.2, .8, .2, 1) var(--d, 0ms) backwards; }
+        html.az-fx .quote-screen .quote-request-steps > div.is-in b, html.az-fx .quote-screen .quote-form-section-title.is-in > span { animation: azPop .6s .2s cubic-bezier(.2, 1.6, .4, 1) backwards; }
+
+        @keyframes azDrop { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes azRise { from { opacity: 0; translate: 0 34px; } to { opacity: 1; translate: 0 0; } }
+        @keyframes azFocus { from { opacity: 0; scale: .965; filter: blur(8px); } to { opacity: 1; scale: 1; filter: blur(0); } }
+        @keyframes azFade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes azPopIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+        @keyframes azPop { from { opacity: 0; transform: scale(.4); } 60% { transform: scale(1.12); } to { opacity: 1; transform: scale(1); } }
+        @keyframes azThumb { from { opacity: 0; scale: .5; } to { opacity: 1; scale: 1; } }
+        @keyframes azMsgIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes azPing { 0% { box-shadow: 0 0 0 0 rgba(6, 182, 212, .6); } 100% { box-shadow: 0 0 0 10px rgba(6, 182, 212, 0); } }
+        @keyframes azRing { 0% { box-shadow: 0 0 0 0 rgba(14, 159, 183, .45); } 100% { box-shadow: 0 0 0 9px rgba(14, 159, 183, 0); } }
+        @keyframes azScan { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+        @keyframes azSweep { to { background-size: 100% 100%; } }
+        @keyframes azLineGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+        @keyframes azSpin { to { transform: rotate(360deg); } }
+        @keyframes azDraw { to { stroke-dashoffset: 0; } }
+        @keyframes azBlink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+        @keyframes azBreathe { 0%, 100% { opacity: 1; } 50% { opacity: .7; } }
+        @keyframes azStripe { to { background-position: 72px 0; } }
+        @keyframes azGlow { 0%, 100% { box-shadow: 0 10px 22px rgba(10, 31, 61, .22); } 50% { box-shadow: 0 12px 30px rgba(6, 182, 212, .4); } }
+
+        /* ---------- RESPONSIVE ---------- */
         @media (max-width: 768px) {
-          .nav-minimal-lux { padding: 12px 15px !important; flex-direction: column; gap: 12px; align-items: stretch !important; }
-          .logo-group { justify-content: space-between; width: 100%; flex-wrap: wrap; }
-          .nav-items { justify-content: flex-end; width: 100%; gap: 8px; }
-          .center-content { padding: 15px 10px !important; width: 100% !important; box-sizing: border-box; }
-          .login-box-premium { padding: 20px 15px !important; width: 100% !important; box-sizing: border-box; }
-          .system-status { display: none; }
-          .nav-items > .exit-btn-lux { min-height: 36px; }
+          .quote-screen .nav-minimal-lux { padding: 12px 15px !important; flex-direction: column; gap: 12px; align-items: stretch !important; position: relative; }
+          .quote-screen .logo-group { justify-content: space-between; width: 100%; flex-wrap: wrap; }
+          .quote-screen .nav-items { justify-content: flex-end; width: 100%; gap: 8px; }
+          .quote-screen .center-content { padding: 15px 10px !important; width: 100% !important; box-sizing: border-box; }
+          .quote-screen .login-box-premium { padding: 20px 15px !important; width: 100% !important; box-sizing: border-box; }
+          .quote-screen .system-status { display: none; }
+          .quote-screen .nav-items > .exit-btn-lux { min-height: 36px; }
+          .quote-screen .quote-request-form::before, .quote-screen .quote-request-form::after { display: none; }
+        }
+        @media (max-width: 640px) {
+          .quote-screen .login-box-premium { padding: 20px 14px; }
+          .quote-screen .input-group { padding: 10px; }
+          .quote-screen input, .quote-screen select, .quote-screen textarea { font-size: 16px !important; }
+          .quote-screen .login-btn-premium { min-height: 46px; }
+          .quote-screen .quote-request-steps { grid-template-columns: 1fr; gap: 8px; }
+          .quote-screen .deal-room-timeline { grid-template-columns: repeat(3, 1fr); }
+          .quote-screen .deal-room-step::before { display: none !important; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .quote-screen *, .quote-screen *::before, .quote-screen *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
         }
       `}</style>
 
@@ -1040,11 +1355,11 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                     
 
                     return (
-                      <div key={q.id} style={{ background: '#fff', padding: 'clamp(12px, 3vw, 20px)', borderRadius: '14px', border: '2px solid #1d1d1f', marginBottom: '20px', boxSizing: 'border-box', width: '100%' }}>
+                      <div key={q.id} className="az-quote-card" style={{ background: '#fff', padding: 'clamp(12px, 3vw, 20px)', borderRadius: '14px', border: '2px solid #0a1f3d', marginBottom: '20px', boxSizing: 'border-box', width: '100%' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px', marginBottom: '15px', flexWrap: 'wrap', gap: '12px' }}>
                           <div style={{ flex: 1, minWidth: '220px', wordBreak: 'break-word' }}>
                             <span className="mono" style={{ fontSize: '10px', color: '#0891b2', fontWeight: 900 }}>TX_ID: {q.id?.split('-')[0].toUpperCase()}</span>
-                            <h4 style={{ margin: '4px 0 0', fontSize: '15px', color: '#1d1d1f' }}>{q.roof_type || 'Solar'} Request</h4>
+                            <h4 style={{ margin: '4px 0 0', fontSize: '15px', color: '#0a1f3d' }}>{q.roof_type || 'Solar'} Request</h4>
                             <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
                               Address: <strong>{q.address || 'N/A'}</strong> | Bill: <strong>₱{q.monthly_bill || '0'}</strong>
                             </div>
@@ -1058,22 +1373,22 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
 
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '15px', marginBottom: '20px', width: '100%', boxSizing: 'border-box' }}>
                           
-                          <div style={{ background: '#f8fafc', padding: '15px', borderRadius: '10px', border: '1px solid #22d3ee', boxSizing: 'border-box', overflow: 'hidden' }}>
+                          <div className="az-partner-box az-partner-box--provider" style={{ background: '#f8fafc', padding: '15px', borderRadius: '10px', border: '1px solid #22d3ee', boxSizing: 'border-box', overflow: 'hidden' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '5px' }}>
                               <span style={{ fontSize: '10px', fontWeight: 900, color: '#0891b2', letterSpacing: '1px' }}>1. HARDWARE PROVIDER</span>
-                              <span style={{ fontSize: '9px', fontWeight: 800, background: assignedProv ? '#dcfce7' : '#fef9c3', color: assignedProv ? '#166534' : '#854d0e', padding: '2px 6px', borderRadius: '4px' }}>
+                              <span style={{ fontSize: '9px', fontWeight: 800, background: assignedProv ? '#dcfce7' : '#f8efd6', color: assignedProv ? '#166534' : '#6b4e16', padding: '2px 6px', borderRadius: '4px' }}>
                                 {assignedProv ? 'ASSIGNED' : 'PENDING SELECTION'}
                               </span>
                             </div>
                             {assignedProv ? (
-                              <div style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '2px solid #166534', wordBreak: 'break-word' }}>
-                                <div style={{ fontWeight: 800, fontSize: '12px', color: '#1d1d1f' }}>{cleanAssignedProvName}</div>
+                              <div className="az-assigned-card" style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '2px solid #0891b2', wordBreak: 'break-word' }}>
+                                <div style={{ fontWeight: 800, fontSize: '12px', color: '#0a1f3d' }}>{cleanAssignedProvName}</div>
                                 <div style={{ fontSize: '10px', color: '#0891b2', fontWeight: 700, marginTop: '2px', wordBreak: 'break-all' }}>Email: {providerEmail}</div>
                                 <div style={{ fontSize: '10px', color: '#166534', fontWeight: 900, marginTop: '6px' }}>✓ Officially Assigned by You</div>
                               </div>
                             ) : !hasProviderCandidate ? (
-                              <div style={{ background: '#fff', padding: '15px', borderRadius: '8px', border: '1px dashed #cbd5e1', textAlign: 'center' }}>
-                                <div style={{ fontSize: '10px', color: '#854d0e', fontWeight: 700 }}>⏳ Awaiting availability from hardware providers...</div>
+                              <div className="az-awaiting" style={{ background: '#fff', padding: '15px', borderRadius: '8px', border: '1px dashed #cbd5e1', textAlign: 'center' }}>
+                                <div style={{ fontSize: '10px', color: '#6b4e16', fontWeight: 700 }}>⏳ Awaiting availability from hardware providers...</div>
                               </div>
                             ) : (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1092,7 +1407,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                                     const cleanName = parseEntityName(provName);
                                     if (!cleanName || cleanName.trim() === '') return null;
                                     return (
-                                      <div key={idx} style={{ background: '#fff', padding: '10px', borderRadius: '8px', border: '1px solid #bae6fd', display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
+                                      <div key={idx} className="az-candidate" style={{ background: '#fff', padding: '10px', borderRadius: '8px', border: '1px solid #bae6fd', display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                                           <div style={{ wordBreak: 'break-word', flex: 1, minWidth: '120px' }}>
                                             <div style={{ fontWeight: 800, fontSize: '11px' }}>{cleanName}</div>
@@ -1135,7 +1450,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                                         </div>
                                         <button 
                                           onClick={() => handleDownloadPDF(q, 'provider', cleanName)}
-                                          style={{ background: '#f0fdf4', color: '#166534', border: '1px solid #166534', padding: '6px 8px', borderRadius: '6px', fontSize: '9px', fontWeight: 800, cursor: 'pointer', textAlign: 'center', width: '100%', boxSizing: 'border-box' }}
+                                          className="az-proposal-btn" style={{ background: '#e1f4f7', color: '#0e7490', border: '1px solid #0891b2', padding: '6px 8px', borderRadius: '6px', fontSize: '9px', fontWeight: 800, cursor: 'pointer', textAlign: 'center', width: '100%', boxSizing: 'border-box' }}
                                         >
                                           📄 Download Provider Proposal PDF
                                         </button>
@@ -1147,26 +1462,26 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                             )}
                           </div>
 
-                          <div style={{ background: '#f8fafc', padding: '15px', borderRadius: '10px', border: '1px solid #166534', boxSizing: 'border-box', overflow: 'hidden' }}>
+                          <div className="az-partner-box az-partner-box--installer" style={{ background: '#f8fafc', padding: '15px', borderRadius: '10px', border: '1px solid #12305a', boxSizing: 'border-box', overflow: 'hidden' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '5px' }}>
-                              <span style={{ fontSize: '10px', fontWeight: 900, color: '#166534', letterSpacing: '1px' }}>2. INSTALLATION PARTNER</span>
-                              <span style={{ fontSize: '9px', fontWeight: 800, background: assignedInst ? '#dcfce7' : '#fef9c3', color: assignedInst ? '#166534' : '#854d0e', padding: '2px 6px', borderRadius: '4px' }}>
+                              <span style={{ fontSize: '10px', fontWeight: 900, color: '#12305a', letterSpacing: '1px' }}>2. INSTALLATION PARTNER</span>
+                              <span style={{ fontSize: '9px', fontWeight: 800, background: assignedInst ? '#dcfce7' : '#f8efd6', color: assignedInst ? '#166534' : '#6b4e16', padding: '2px 6px', borderRadius: '4px' }}>
                                 {assignedInst ? 'ASSIGNED' : 'PENDING SELECTION'}
                               </span>
                             </div>
                             {assignedInst ? (
-                              <div style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '2px solid #166534', wordBreak: 'break-word' }}>
-                                <div style={{ fontWeight: 800, fontSize: '12px', color: '#1d1d1f' }}>{cleanAssignedInstName}</div>
-                                <div style={{ fontSize: '10px', color: '#166534', fontWeight: 700, marginTop: '2px', wordBreak: 'break-all' }}>Email: {installerEmail}</div>
+                              <div className="az-assigned-card" style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '2px solid #0891b2', wordBreak: 'break-word' }}>
+                                <div style={{ fontWeight: 800, fontSize: '12px', color: '#0a1f3d' }}>{cleanAssignedInstName}</div>
+                                <div style={{ fontSize: '10px', color: '#12305a', fontWeight: 700, marginTop: '2px', wordBreak: 'break-all' }}>Email: {installerEmail}</div>
                                 <div style={{ fontSize: '10px', color: '#166534', fontWeight: 900, marginTop: '6px' }}>✓ Officially Assigned by You</div>
                               </div>
                             ) : !hasInstallerCandidate ? (
-                              <div style={{ background: '#fff', padding: '15px', borderRadius: '8px', border: '1px dashed #cbd5e1', textAlign: 'center' }}>
-                                <div style={{ fontSize: '10px', color: '#854d0e', fontWeight: 700 }}>⏳ Awaiting availability from installers...</div>
+                              <div className="az-awaiting" style={{ background: '#fff', padding: '15px', borderRadius: '8px', border: '1px dashed #cbd5e1', textAlign: 'center' }}>
+                                <div style={{ fontSize: '10px', color: '#6b4e16', fontWeight: 700 }}>⏳ Awaiting availability from installers...</div>
                               </div>
                             ) : (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                                <div style={{ fontSize: '10px', fontWeight: 800, color: '#166534' }}>Available Installers who accepted:</div>
+                                <div style={{ fontSize: '10px', fontWeight: 800, color: '#12305a' }}>Available Installers who accepted:</div>
                                 {
                                   Array.from(
                                     new Map(
@@ -1181,7 +1496,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                                     const cleanName = parseEntityName(instName);
                                     if (!cleanName || cleanName.trim() === '') return null;
                                     return (
-                                      <div key={idx} style={{ background: '#fff', padding: '10px', borderRadius: '8px', border: '1px solid #a7f3d0', display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
+                                      <div key={idx} className="az-candidate" style={{ background: '#fff', padding: '10px', borderRadius: '8px', border: '1px solid #c9d6ea', display: 'flex', flexDirection: 'column', gap: '8px', boxSizing: 'border-box' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                                           <div style={{ wordBreak: 'break-word', flex: 1, minWidth: '120px' }}>
                                             <div style={{ fontWeight: 800, fontSize: '11px' }}>{cleanName}</div>
@@ -1222,14 +1537,14 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                                                 alert("Network or connection error during installer selection.");
                                               }
                                             }}
-                                            style={{ background: '#166534', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '6px', fontSize: '9px', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                            style={{ background: '#12305a', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '6px', fontSize: '9px', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap' }}
                                           >
                                             SELECT
                                           </button>
                                         </div>
                                         <button 
                                           onClick={() => handleDownloadPDF(q, 'installer', cleanName)}
-                                          style={{ background: '#f0fdf4', color: '#166534', border: '1px solid #166534', padding: '6px 8px', borderRadius: '6px', fontSize: '9px', fontWeight: 800, cursor: 'pointer', textAlign: 'center', width: '100%', boxSizing: 'border-box' }}
+                                          className="az-proposal-btn" style={{ background: '#eaf0f8', color: '#12305a', border: '1px solid #12305a', padding: '6px 8px', borderRadius: '6px', fontSize: '9px', fontWeight: 800, cursor: 'pointer', textAlign: 'center', width: '100%', boxSizing: 'border-box' }}
                                         >
                                           📄 Download Installer Proposal PDF
                                         </button>
@@ -1248,12 +1563,12 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '10px' }}>
                             <div style={{ flex: 1, minWidth: '200px' }}>
                               <span style={{ fontSize: '10px', fontWeight: 900, color: '#0891b2', letterSpacing: '1px' }}>AZPHUR DEAL ROOM // PROJECT WORKSPACE</span>
-                              <h3 style={{ margin: '2px 0 0', fontSize: '14px', color: '#1d1d1f' }}>Your project is active</h3>
+                              <h3 style={{ margin: '2px 0 0', fontSize: '14px', color: '#0a1f3d' }}>Your project is active</h3>
                               <p className="deal-room-intro">Your provider and installer are confirmed. Track updates, funding and payment milestones in one place.</p>
                             </div>
                             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                               <button onClick={() => loadChatHistory(q.id, 'provider')} className="btn-cyan-outline" style={{ padding: '6px 12px', fontSize: '9px', borderColor: '#0891b2', color: '#0891b2', background: '#fff' }}>💬 Chat with Provider</button>
-                              <button onClick={() => loadChatHistory(q.id, 'installer')} className="btn-cyan-outline" style={{ padding: '6px 12px', fontSize: '9px', borderColor: '#166534', color: '#166534', background: '#fff' }}>💬 Chat with Installer</button>
+                              <button onClick={() => loadChatHistory(q.id, 'installer')} className="btn-cyan-outline" style={{ padding: '6px 12px', fontSize: '9px', borderColor: '#12305a', color: '#12305a', background: '#fff' }}>💬 Chat with Installer</button>
                             </div>
                           </div>
 
@@ -1266,7 +1581,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                           </div>
 
                           {activeChatQuoteId === q.id && (
-                            <div style={{ background: '#ffffff', padding: '15px', borderRadius: '12px', border: '1px solid #cbd5e1', marginBottom: '20px', boxSizing: 'border-box', width: '100%' }}>
+                            <div className="az-chat-box" style={{ background: '#ffffff', padding: '15px', borderRadius: '12px', border: '1px solid #cbd5e1', marginBottom: '20px', boxSizing: 'border-box', width: '100%' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                                 <span style={{ fontSize: '10px', fontWeight: 800, color: '#0891b2' }}>ACTIVE CHAT WITH {chatTargetType.toUpperCase()}</span>
                                 <button onClick={() => setActiveChatQuoteId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 'bold' }}>✕</button>
@@ -1303,15 +1618,15 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                           />
 
                           {/* AZPHUR CONSOLIDATED PROJECT PAYMENT - MOCK MODE */}
-                          <div style={{ background: '#ffffff', padding: '18px', borderRadius: '14px', border: '2px solid #0891b2', display: 'flex', flexDirection: 'column', gap: '15px', boxSizing: 'border-box', overflow: 'hidden' }}>
+                          <div className="az-pay-flow" style={{ background: '#ffffff', padding: '18px', borderRadius: '14px', border: '2px solid #0891b2', display: 'flex', flexDirection: 'column', gap: '15px', boxSizing: 'border-box', overflow: 'hidden' }}>
                             <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
                               <span style={{ fontSize: '9px', fontWeight: 900, color: '#0891b2', letterSpacing: '1px' }}>AZPHUR PROJECT PAYMENT FLOW</span>
-                              <div style={{ marginTop: '6px', padding: '7px', borderRadius: '7px', background: '#fef9c3', color: '#854d0e', fontSize: '9px', fontWeight: 900, textAlign: 'center' }}>TEST PAYMENT - NO REAL MONEY</div>
+                              <div className="az-test-banner" style={{ marginTop: '6px', padding: '7px', borderRadius: '7px', background: '#f8efd6', color: '#6b4e16', fontSize: '9px', fontWeight: 900, textAlign: 'center' }}>TEST PAYMENT - NO REAL MONEY</div>
                               <div style={{ marginTop: '10px', fontSize: '13px', fontWeight: 900 }}>Project Total: {bothFinalQuotesReady ? `₱${projectTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'PENDING FINAL QUOTES'}</div>
                               <div style={{ marginTop: '4px', fontSize: '10px', color: '#64748b' }}>One customer flow. Internal allocations remain visible and auditable.</div>
                             </div>
 
-                            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #0891b2' }}>
+                            <div className="az-pay-stage az-pay-stage--down" style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #0891b2' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
                                 <span style={{ fontSize: '10px', fontWeight: 900, color: '#0891b2' }}>1. PROJECT DOWN PAYMENT</span>
                                 <span style={{ fontSize: '13px', fontWeight: 900 }}>{bothFinalQuotesReady ? `₱${projectDownpaymentTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'PENDING'}</span>
@@ -1328,15 +1643,15 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                               ) : q.payment_method === 'financing' ? (
                                 <div style={{ marginTop: '10px', background: '#e0f2fe', color: '#0e7490', padding: '8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900, textAlign: 'center' }}>⌛ WAITING FOR THE SELECTED FUNDING PARTNER TO FUND THIS MILESTONE</div>
                               ) : q.payment_method !== 'direct' ? (
-                                <div style={{ marginTop: '10px', background: '#fef9c3', color: '#854d0e', padding: '8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900, textAlign: 'center' }}>🔒 CHOOSE PAY DIRECT OR REQUEST FINANCING ABOVE BEFORE PAYING</div>
+                                <div style={{ marginTop: '10px', background: '#f8efd6', color: '#6b4e16', padding: '8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900, textAlign: 'center' }}>🔒 CHOOSE PAY DIRECT OR REQUEST FINANCING ABOVE BEFORE PAYING</div>
                               ) : (
                                 <button onClick={() => handleSimulatedProjectPayment(q.id, 'downpayment')} disabled={Boolean(paymentLoading[`${q.id}:downpayment`])} aria-busy={Boolean(paymentLoading[`${q.id}:downpayment`])} className="login-btn-premium" style={{ margin: '10px 0 0', padding: '11px', fontSize: '9px', background: '#0891b2', width: '100%', cursor: paymentLoading[`${q.id}:downpayment`] ? 'wait' : 'pointer' }}>{paymentLoading[`${q.id}:downpayment`] ? 'PROCESSING TEST PAYMENT…' : 'TEST PAY PROJECT DOWN PAYMENT'}</button>
                               )}
                             </div>
 
-                            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #166534' }}>
+                            <div className="az-pay-stage az-pay-stage--final" style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #12305a' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: '10px', fontWeight: 900, color: '#166534' }}>2. PROJECT FINAL BALANCE</span>
+                                <span style={{ fontSize: '10px', fontWeight: 900, color: '#12305a' }}>2. PROJECT FINAL BALANCE</span>
                                 <span style={{ fontSize: '13px', fontWeight: 900 }}>{bothFinalQuotesReady ? `₱${projectFinalTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'PENDING'}</span>
                               </div>
                               <div style={{ marginTop: '9px', fontSize: '10px', lineHeight: 1.7, color: '#475569' }}>
@@ -1346,16 +1661,16 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                               {projectFinalPaid ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', marginTop: '10px' }}>
                                   <span style={{ background: '#dcfce7', color: '#166534', padding: '7px', borderRadius: '6px', fontSize: '9px', fontWeight: 900, textAlign: 'center' }}>✓ PROJECT FINAL PAYMENT TEST CONFIRMED</span>
-                                  <button onClick={() => handleDownloadProjectReceipt(q, 'final')} className="btn-cyan-outline" style={{ borderColor: '#166534', color: '#166534', padding: '7px', fontSize: '8px', width: '100%' }}>📄 DOWNLOAD CONSOLIDATED TEST RECEIPT</button>
+                                  <button onClick={() => handleDownloadProjectReceipt(q, 'final')} className="btn-cyan-outline" style={{ borderColor: '#12305a', color: '#12305a', padding: '7px', fontSize: '8px', width: '100%' }}>📄 DOWNLOAD CONSOLIDATED TEST RECEIPT</button>
                                 </div>
                               ) : q.payment_method === 'financing' ? (
                                 <div style={{ marginTop: '10px', background: '#e0f2fe', color: '#0e7490', padding: '8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900, textAlign: 'center' }}>⌛ FINAL BALANCE WILL BE FUNDED BY THE SELECTED FUNDING PARTNER AFTER BOTH PARTNERS RELEASE IT</div>
                               ) : q.payment_method !== 'direct' ? (
-                                <div style={{ marginTop: '10px', background: '#fef9c3', color: '#854d0e', padding: '8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900, textAlign: 'center' }}>🔒 CHOOSE PAY DIRECT OR REQUEST FINANCING ABOVE BEFORE PAYING</div>
+                                <div style={{ marginTop: '10px', background: '#f8efd6', color: '#6b4e16', padding: '8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900, textAlign: 'center' }}>🔒 CHOOSE PAY DIRECT OR REQUEST FINANCING ABOVE BEFORE PAYING</div>
                               ) : projectFinalUnlocked && projectDownpaymentPaid ? (
-                                <button onClick={() => handleSimulatedProjectPayment(q.id, 'final')} disabled={Boolean(paymentLoading[`${q.id}:final`])} aria-busy={Boolean(paymentLoading[`${q.id}:final`])} className="login-btn-premium" style={{ margin: '10px 0 0', padding: '11px', fontSize: '9px', background: '#166534', width: '100%', cursor: paymentLoading[`${q.id}:final`] ? 'wait' : 'pointer' }}>{paymentLoading[`${q.id}:final`] ? 'PROCESSING TEST PAYMENT…' : 'TEST PAY PROJECT FINAL BALANCE'}</button>
+                                <button onClick={() => handleSimulatedProjectPayment(q.id, 'final')} disabled={Boolean(paymentLoading[`${q.id}:final`])} aria-busy={Boolean(paymentLoading[`${q.id}:final`])} className="login-btn-premium" style={{ margin: '10px 0 0', padding: '11px', fontSize: '9px', background: '#12305a', width: '100%', cursor: paymentLoading[`${q.id}:final`] ? 'wait' : 'pointer' }}>{paymentLoading[`${q.id}:final`] ? 'PROCESSING TEST PAYMENT…' : 'TEST PAY PROJECT FINAL BALANCE'}</button>
                               ) : (
-                                <div style={{ marginTop: '10px', background: '#fef9c3', color: '#854d0e', padding: '8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900, textAlign: 'center' }}>🔒 FINAL PAYMENT LOCKED UNTIL BOTH FINAL ALLOCATIONS ARE APPROVED</div>
+                                <div style={{ marginTop: '10px', background: '#f8efd6', color: '#6b4e16', padding: '8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900, textAlign: 'center' }}>🔒 FINAL PAYMENT LOCKED UNTIL BOTH FINAL ALLOCATIONS ARE APPROVED</div>
                               )}
                             </div>
                           </div>
@@ -1475,7 +1790,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
       style={{ display: 'none' }} 
     />
     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-      <label htmlFor="mdp-upload" style={{ display: 'inline-block', padding: '8px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
+      <label htmlFor="mdp-upload" className="az-file-btn" style={{ display: 'inline-block', padding: '8px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
         Choose Files
       </label>
       <span style={{ fontSize: '11px', color: mdpPhotos && mdpPhotos.length > 0 ? '#0891b2' : '#64748b', fontWeight: 'bold', fontFamily: 'monospace' }}>
@@ -1531,7 +1846,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
       style={{ display: 'none' }} 
     />
     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-      <label htmlFor="house-upload" style={{ display: 'inline-block', padding: '8px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
+      <label htmlFor="house-upload" className="az-file-btn" style={{ display: 'inline-block', padding: '8px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
         Choose Files
       </label>
       <span style={{ fontSize: '11px', color: housePhotos && housePhotos.length > 0 ? '#0891b2' : '#64748b', fontWeight: 'bold', fontFamily: 'monospace' }}>
@@ -1587,7 +1902,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
       style={{ display: 'none' }} 
     />
     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-      <label htmlFor="meter-upload" style={{ display: 'inline-block', padding: '8px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
+      <label htmlFor="meter-upload" className="az-file-btn" style={{ display: 'inline-block', padding: '8px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
         Choose Files
       </label>
       <span style={{ fontSize: '11px', color: meterPhotos && meterPhotos.length > 0 ? '#0891b2' : '#64748b', fontWeight: 'bold', fontFamily: 'monospace' }}>
@@ -1643,7 +1958,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
       style={{ display: 'none' }} 
     />
     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-      <label htmlFor="inverter-upload" style={{ display: 'inline-block', padding: '8px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
+      <label htmlFor="inverter-upload" className="az-file-btn" style={{ display: 'inline-block', padding: '8px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
         Choose Files
       </label>
       <span style={{ fontSize: '11px', color: inverterPhotos && inverterPhotos.length > 0 ? '#0891b2' : '#64748b', fontWeight: 'bold', fontFamily: 'monospace' }}>
@@ -1681,12 +1996,12 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
 
             {!isSubmitUnlocked ? (
               <div style={{ marginTop: '25px', marginBottom: '15px' }}>
-                <button type="button" onClick={() => setIsSubmitUnlocked(true)} style={{ background: '#e2e8f0', color: '#475569', border: '1px dashed #0891b2', padding: '12px', borderRadius: '12px', fontSize: '10px', fontWeight: 900, cursor: 'pointer', width: '100%', letterSpacing: '1px', boxSizing: 'border-box' }}>
+                <button type="button" onClick={() => setIsSubmitUnlocked(true)} className="az-review-btn" style={{ background: '#e2e8f0', color: '#475569', border: '1px dashed #0891b2', padding: '12px', borderRadius: '12px', fontSize: '10px', fontWeight: 900, cursor: 'pointer', width: '100%', letterSpacing: '1px', boxSizing: 'border-box' }}>
                   READY TO SUBMIT? REVIEW YOUR DETAILS
                 </button>
               </div>
             ) : (
-              <div style={{ fontSize: '9px', color: '#10b981', fontWeight: 900, marginTop: '20px', marginBottom: '10px', textAlign: 'center' }}>
+              <div className="az-ready-note" style={{ fontSize: '9px', color: '#10b981', fontWeight: 900, marginTop: '20px', marginBottom: '10px', textAlign: 'center' }}>
                 ✓ REQUEST READY TO SEND
               </div>
             )}
@@ -1698,87 +2013,6 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
       </div>
     </div>
 
-    <style jsx>{`
-      .glow-sphere { position: fixed; top: 10%; left: 50%; transform: translateX(-50%); width: 85vw; height: 45vw; background: radial-gradient(circle, rgba(34, 211, 238, 0.12) 0%, transparent 70%); z-index: 0; pointer-events: none; }
-      .nav-minimal-lux { display: flex; justify-content: space-between; align-items: center; padding: 30px 40px 20px; max-width: 1400px; width: 100%; margin: 0 auto; position: relative; z-index: 10; box-sizing: border-box; gap: 15px; }
-      .logo-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-      .status-orb { width: 8px; height: 8px; background: #22d3ee; border-radius: 50%; margin-left: 6px; box-shadow: 0 0 10px #22d3ee; flex-shrink: 0; }
-      .op-status-tag { font-size: 7px; color: #0891b2; border: 1px solid #22d3ee; padding: 2px 6px; border-radius: 3px; margin-left: 6px; font-weight: 900; white-space: nowrap; }
-      .nav-items { display: flex; align-items: center; gap: 10px; }
-      .btn-cyan-outline { background: none; border: 1px solid #22d3ee; color: #0891b2; padding: 8px 16px; border-radius: 100px; cursor: pointer; font-weight: 800; font-size: 10px; transition: 0.3s; letter-spacing: 1px; white-space: nowrap; }
-      .btn-cyan-outline:hover { background: #22d3ee; color: #fff; box-shadow: 0 4px 12px rgba(34, 211, 238, 0.2); }
-      
-      :global(.exit-btn-lux) { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; background: #fff; border: 1.5px solid #22d3ee; color: #0891b2; padding: 10px 20px; border-radius: 16px; font-size: 11px; font-weight: 800; letter-spacing: .4px; text-decoration: none; text-transform: uppercase; box-shadow: 0 8px 22px rgba(6, 182, 212, 0.14); transition: background .2s ease, transform .2s ease, box-shadow .2s ease; }
-:global(.exit-btn-lux:hover) { background: #ecfeff; transform: translateY(-1px); box-shadow: 0 12px 26px rgba(6, 182, 212, 0.22); }
-.quotes-status { display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; margin: 0 auto 4px; padding: 9px 18px; background: #fff; border: 1.5px solid #22d3ee; border-radius: 16px; color: #0891b2; font-size: 11px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; box-shadow: 0 8px 22px rgba(6, 182, 212, 0.14); position: relative; z-index: 10; }
-.quotes-status.is-done { border-color: #22c55e; color: #15803d; }
-.qs-spinner { width: 16px; height: 16px; border: 2.5px solid rgba(8, 145, 178, 0.2); border-top-color: #0891b2; border-radius: 50%; animation: qsSpin .8s linear infinite; flex-shrink: 0; }
-.qs-check { width: 18px; height: 18px; flex-shrink: 0; }
-.qs-check circle { fill: #22c55e; }
-.qs-check path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; stroke-dashoffset: 20; animation: qsDraw .35s ease-out .05s forwards; }
-@keyframes qsSpin { to { transform: rotate(360deg); } }
-@keyframes qsDraw { to { stroke-dashoffset: 0; } }
-      .system-status { font-size:8px; color:#0e7490; margin-left:4px; font-family:monospace; font-weight:800; letter-spacing:.7px; }
-      .user-badge-zone { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.9); border: 1px solid rgba(34,211,238,0.3); padding: 4px 10px; border-radius: 50px; flex-wrap: wrap; justify-content: center; }
-      .user-email-tag { font-size: 10px; font-weight: 700; color: #0891b2; font-family: monospace; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .btn-logout { border-color: #f87171; color: #ef4444; padding: 4px 8px; }
-      .btn-logout:hover { background: #ef4444; color: #fff; box-shadow: none; }
-      .center-content { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 16px; z-index: 1; width: 100%; box-sizing: border-box; gap: 24px; }
-      .login-box-premium { background: linear-gradient(135deg, #ffffff 0%, #e6f7f9 100%); padding: 30px; border-radius: 20px; border: 3px solid #1d1d1f; width: 100%; max-width: 460px; text-align: left; box-shadow: 0 20px 40px rgba(34, 211, 238, 0.08); box-sizing: border-box; }
-      .dashboard-box { max-width: 960px !important; width: 100%; }
-      .phase-label { font-size: 9px; font-weight: 900; color: #86868b; letter-spacing: 1.5px; margin-bottom: 12px; display: block; }
-      .text-cyan { color: #0891b2 !important; font-size: 22px; font-weight: 800; margin: 0; }
-      .login-desc { font-size: 12px; color: #5c5e62; margin: 8px 0 20px; line-height: 1.5; font-weight: 500; }
-      .input-group label { font-size: 9px; color: #0891b2; font-weight: 900; letter-spacing: 1.5px; display: block; margin-bottom: 6px; }
-      .input-group input, .select-lux { width: 100%; padding: 12px; background: rgba(255, 255, 255, 0.9); border: 1px solid rgba(34, 211, 238, 0.3); border-radius: 10px; color: #1d1d1f; font-size: 12px; font-weight: 600; box-sizing: border-box; }
-      .select-lux { appearance: none; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path fill='%230891b2' d='M0 0l5 5 5-5z'/></svg>"); background-repeat: no-repeat; background-position: right 12px center; }
-      .login-btn-premium { background: #1d1d1f; color: white; padding: 14px; border-radius: 10px; font-weight: 900; border: none; cursor: pointer; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; width: 100%; margin-top: 15px; box-sizing: border-box; transition: transform .16s ease, box-shadow .16s ease, filter .16s ease, opacity .16s ease; }
-      .login-btn-premium:hover { background: #22d3ee; color: #1d1d1f; transform: translateY(-1px); }
-      .quote-screen button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-      .quote-screen button:not(:disabled):active { transform: translateY(1px) scale(.99); }
-      .quote-screen button:disabled { cursor: wait !important; opacity: .72; }
-      .quote-screen button:focus-visible, .quote-screen a:focus-visible, .quote-screen input:focus-visible, .quote-screen select:focus-visible, .quote-screen textarea:focus-visible { outline: 3px solid rgba(34,211,238,.42); outline-offset: 2px; }
-      .quotes-table-wrapper { width: 100%; overflow-x: auto; margin-top: 15px; }
-      .mono { font-family: monospace; font-size: 11px; }
-      .status-tag { font-size: 8px; padding: 4px 8px; border-radius: 4px; font-weight: 900; text-transform: uppercase; display: inline-block; }
-      .status-tag.closed { background: #dcfce7; color: #166534; }
-      .status-tag.pending_provider_acceptance { background: #fef9c3; color: #854d0e; }
-      .no-records { padding: 20px; text-align: center; font-weight: 700; color: #86868b; background: #fff; border-radius: 100px; border: 1px solid #e6f7f9; }
-      .system-ops-label { font-size: 9px; font-weight: 900; color: #0891b2; letter-spacing: 2px; text-align: center; margin: 15px 0; }
-      .success-panel { text-align: center; padding: 10px 0; font-weight: 600; }
-      .success-tag { color: #0891b2 !important; font-weight: 900; }
-      .fade-in { animation: fadeIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
-      /* Product UX pass: presentation only. Quote, selection, payment and funding logic stays unchanged. */
-      .quote-screen .dashboard-box, .quote-screen .form-inflow-box { box-shadow: 0 18px 45px rgba(8,145,178,.10); }
-      .quote-screen .dashboard-box > .phase-label, .quote-screen .form-inflow-box > .phase-label { margin-bottom: 8px; }
-      .quote-screen .quotes-table-wrapper { border: 1px solid #dbe8eb; border-radius: 14px; background: #fff; }
-      .quote-screen .quotes-table-wrapper table { min-width: 760px; }
-      .quote-screen .input-group { padding: 12px; border: 1px solid #e2eef0; border-radius: 14px; background: rgba(255,255,255,.72); }
-      .quote-screen .input-group + .input-group { margin-top: 10px !important; }
-      .quote-screen .login-btn-premium { min-height: 44px; box-shadow: 0 9px 18px rgba(8,145,178,.16); }
-      .quote-screen .status-tag { letter-spacing: .45px; }
-      .quote-screen .form-inflow-box { max-width: 900px !important; border: 1px solid #d6e8ea; background: #fff; box-shadow: 0 18px 45px rgba(8,145,178,.09); }
-      .quote-request-steps { display:grid; grid-template-columns:repeat(3,1fr); gap:9px; padding:14px 0 20px; margin-bottom:18px; border-bottom:1px solid #e4edef; }
-      .quote-request-steps div { display:flex; align-items:flex-start; gap:8px; color:#486174; font-size:10px; font-weight:700; line-height:1.35; }
-      .quote-request-steps b, .quote-form-section-title > span { display:grid; flex:0 0 auto; place-items:center; width:22px; height:22px; border-radius:50%; background:#e0f7f8; color:#0e7490; font:800 10px "JetBrains Mono", monospace; }
-      .quote-request-form { display:flex; flex-direction:column; gap:10px; }
-      .quote-form-section-title { display:flex; align-items:center; gap:10px; padding:10px 0 2px; margin-top:7px; }
-      .quote-form-section-title strong { display:block; color:#173147; font-size:12px; }
-      .quote-form-section-title small { display:block; margin-top:2px; color:#718096; font-size:10px; line-height:1.35; }
-      .quote-photo-section { margin-top:26px !important; padding-top:20px !important; }
-      .quote-screen .quote-request-form .input-group { margin-top:0 !important; }
-      .deal-room-panel { background:linear-gradient(180deg,#f7feff 0%,#ffffff 34%) !important; border-color:#11a8bf !important; box-shadow:0 14px 30px rgba(8,145,178,.09); }
-      .deal-room-intro { margin:5px 0 0; max-width:560px; color:#60758a; font-size:10px; line-height:1.45; }
-      .deal-room-timeline { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; padding:13px; margin:0 0 18px; border:1px solid #d9e9eb; border-radius:12px; background:#fff; }
-      .deal-room-step { position:relative; min-width:0; color:#8b9baa; font-size:9px; font-weight:800; text-align:center; line-height:1.3; }
-      .deal-room-step b { display:grid; place-items:center; width:22px; height:22px; margin:0 auto 5px; border-radius:50%; background:#edf2f3; color:#78909c; font-size:9px; }
-      .deal-room-step.is-complete, .deal-room-step.is-active { color:#11657a; }
-      .deal-room-step.is-complete b { background:#0e9fb7; color:#fff; }
-      .deal-room-step.is-active b { background:#d9f5f8; color:#0b7990; box-shadow:0 0 0 4px rgba(14,159,183,.12); }
-      @media (max-width: 640px) { .quote-screen .login-box-premium { padding: 20px 14px; border-width: 1px; } .quote-screen .input-group { padding: 10px; } .quote-screen input, .quote-screen select, .quote-screen textarea { font-size:16px !important; } .quote-screen .login-btn-premium { min-height:46px; } }
-      @media (max-width:640px) { .quote-request-steps { grid-template-columns:1fr; gap:8px; } .deal-room-timeline { grid-template-columns:repeat(3,1fr); } }
-      @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-    `}</style>
   </div>
 );
 }

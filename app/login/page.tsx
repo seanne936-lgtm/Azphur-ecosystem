@@ -59,6 +59,15 @@ export default function LoginPage() {
   
   // Stato per gestire la scelta multipla del cliente (Solar + S2B)
   const [isDualCustomer, setIsDualCustomer] = useState(false);
+  // Prevent the generic Universal Portal form from flashing while an already
+  // authenticated session is being resolved into its access choices.
+  const [sessionResolving, setSessionResolving] = useState(true);
+  const [singleAccess, setSingleAccess] = useState<{
+    title: string;
+    description: string;
+    path: string;
+    buttonLabel: string;
+  } | null>(null);
   
   // Stati per la gestione del Password Recovery integrato
   const [showRecovery, setShowRecovery] = useState(false);
@@ -91,20 +100,135 @@ export default function LoginPage() {
             return;
           }
 
-          const { data: provider } = await supabase
-            .from('partner_whitelist')
-            .select('email')
-            .eq('email', currentEmail)
-            .maybeSingle();
-          setIsProvider(Boolean(provider));
+          try {
+            const fundingResponse = await fetch('/api/v1/funding-engine?scope=partner', {
+              headers: { Authorization: `Bearer ${data.session.access_token}` },
+            });
+            const fundingData = await fundingResponse.json();
+            if (fundingResponse.ok && fundingData.success && fundingData.partner) {
+              setSingleAccess({
+                title: 'Funding Partners Access',
+                description: 'Your profile is enabled for Funding Partners. Choose where you want to go.',
+                path: '/funding-partners',
+                buttonLabel: 'GO TO FUNDING PARTNERS →',
+              });
+              return;
+            }
+          } catch {
+            // A funding check must never prevent the normal module checks.
+          }
+
+          // The main landing creates the Supabase session first, then opens
+          // this page. Resolve the complete access profile here exactly once.
+          const [solarCheck, mod1Check, providerCheck, installerCheck, driverCheck, evCheck] = await Promise.all([
+            supabase
+              .from('solar_allowed_customers')
+              .select('email')
+              .eq('email', currentEmail)
+              .maybeSingle(),
+            supabase
+              .from('module_01_customers')
+              .select('email')
+              .eq('email', currentEmail)
+              .maybeSingle(),
+            supabase
+              .from('partner_whitelist')
+              .select('email')
+              .eq('email', currentEmail)
+              .maybeSingle(),
+            supabase
+              .from('installers_whitelist')
+              .select('email')
+              .eq('email', currentEmail)
+              .maybeSingle(),
+            supabase
+              .from('driver_profiles')
+              .select('email')
+              .eq('email', currentEmail)
+              .maybeSingle(),
+            supabase
+              .from('module_05_customers')
+              .select('email')
+              .eq('email', currentEmail)
+              .maybeSingle(),
+          ]);
+
+          if (solarCheck.data && mod1Check.data) {
+            setIsDualCustomer(true);
+            return;
+          }
+
+          // Providers always have both Module 01 Supply Hub and Module 04
+          // Partner Portal available, so show their chooser by default.
+          if (providerCheck.data) {
+            setIsProvider(true);
+            return;
+          }
+
+          if (installerCheck.data) {
+            setSingleAccess({
+              title: 'Partner Portal Access',
+              description: 'Your profile is enabled for the Partner Portal. Choose where you want to go.',
+              path: '/partner',
+              buttonLabel: 'GO TO PARTNER PORTAL → 🤝',
+            });
+            return;
+          }
+
+          if (driverCheck.data) {
+            setSingleAccess({
+              title: 'EV Driver Access',
+              description: 'Your profile is enabled for EV Driver Mobility. Choose where you want to go.',
+              path: '/EV/driver',
+              buttonLabel: 'GO TO EV DRIVER MOBILITY → 🔋',
+            });
+            return;
+          }
+
+          if (evCheck.data) {
+            setSingleAccess({
+              title: 'EV Mobility Access',
+              description: 'Your profile is enabled for EV Mobility. Choose where you want to go.',
+              path: '/EV',
+              buttonLabel: 'GO TO EV MOBILITY → 🔋',
+            });
+            return;
+          }
+
+          if (solarCheck.data) {
+            setSingleAccess({
+              title: 'Solar Quotations Access',
+              description: 'Your profile is enabled for Solar Quotations. Choose where you want to go.',
+              path: '/solar-quote',
+              buttonLabel: 'GO TO SOLAR QUOTATIONS → ☀️',
+            });
+            return;
+          }
+
+          if (mod1Check.data) {
+            setSingleAccess({
+              title: 'S2B Logistics Access',
+              description: 'Your profile is enabled for S2B Logistics. Choose where you want to go.',
+              path: '/s2b',
+              buttonLabel: 'GO TO S2B LOGISTICS → 📦',
+            });
+            return;
+          }
+
+          router.replace('/');
         }
       } catch (e) {
         console.error("Session verification bypass", e);
+      } finally {
+        try {
+          window.sessionStorage.removeItem('azphur:post-login-routing');
+        } catch { /* storage unavailable */ }
+        setSessionResolving(false);
       }
     };
 
     cleanCorruptedSession();
-  }, []);
+  }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,7 +293,13 @@ export default function LoginPage() {
             const fundingPartnerData = await fundingPartnerResponse.json();
 
             if (fundingPartnerResponse.ok && fundingPartnerData.success && fundingPartnerData.partner) {
-              router.push('/funding-partners');
+              setSingleAccess({
+                title: 'Funding Partners Access',
+                description: 'Your profile is enabled for Funding Partners. Choose where you want to go.',
+                path: '/funding-partners',
+                buttonLabel: 'GO TO FUNDING PARTNERS →',
+              });
+              setLoading(false);
               return;
             }
           }
@@ -197,7 +327,13 @@ export default function LoginPage() {
           .maybeSingle();
 
         if (isInstaller) {
-          router.push('/partner'); // Reindirizza al modulo condiviso dei partner/installatori
+          setSingleAccess({
+            title: 'Partner Portal Access',
+            description: 'Your profile is enabled for the Partner Portal. Choose where you want to go.',
+            path: '/partner',
+            buttonLabel: 'GO TO PARTNER PORTAL → 🤝',
+          });
+          setLoading(false);
           return;
         }
 
@@ -222,7 +358,13 @@ export default function LoginPage() {
           .maybeSingle();
 
         if (isDriver) {
-          router.push('/EV/driver');
+          setSingleAccess({
+            title: 'EV Driver Access',
+            description: 'Your profile is enabled for EV Driver Mobility. Choose where you want to go.',
+            path: '/EV/driver',
+            buttonLabel: 'GO TO EV DRIVER MOBILITY → 🔋',
+          });
+          setLoading(false);
           return;
         }
 
@@ -234,7 +376,13 @@ export default function LoginPage() {
           .maybeSingle();
 
         if (isEvCustomer) {
-          router.push('/EV'); 
+          setSingleAccess({
+            title: 'EV Mobility Access',
+            description: 'Your profile is enabled for EV Mobility. Choose where you want to go.',
+            path: '/EV',
+            buttonLabel: 'GO TO EV MOBILITY → 🔋',
+          });
+          setLoading(false);
           return;
         }
 
@@ -242,13 +390,25 @@ export default function LoginPage() {
 
         // 7. CHECK SOLO SOLAR (solar_leads)
         if (solarCheck.data) {
-          router.push('/solar-quote');
+          setSingleAccess({
+            title: 'Solar Quotations Access',
+            description: 'Your profile is enabled for Solar Quotations. Choose where you want to go.',
+            path: '/solar-quote',
+            buttonLabel: 'GO TO SOLAR QUOTATIONS → ☀️',
+          });
+          setLoading(false);
           return;
         }
 
         // 8. CHECK SOLO MODULO 1 (module_01_customers)
         if (mod1Check.data) {
-          router.push('/s2b');
+          setSingleAccess({
+            title: 'S2B Logistics Access',
+            description: 'Your profile is enabled for S2B Logistics. Choose where you want to go.',
+            path: '/s2b',
+            buttonLabel: 'GO TO S2B LOGISTICS → 📦',
+          });
+          setLoading(false);
           return;
         }
 
@@ -302,6 +462,24 @@ export default function LoginPage() {
     router.push(path);
   };
 
+  if (sessionResolving) {
+    return (
+      <main
+        aria-label="Loading AZPHUR"
+        role="status"
+        style={{
+          minHeight: '100dvh', display: 'grid', placeItems: 'center',
+          background: 'radial-gradient(circle at 50% 35%, rgba(34,211,238,.28), transparent 38%), linear-gradient(160deg, #ffffff 0%, #e8f8fa 100%)',
+        }}
+      >
+        <div style={{ display: 'grid', placeItems: 'center', gap: '16px', color: '#0891b2', fontFamily: 'Arial, sans-serif', fontWeight: 800, letterSpacing: '1.5px', fontSize: '11px' }}>
+          <img src="/logo-azphur.avif" alt="AZPHUR" style={{ width: '54px', height: '54px', objectFit: 'contain' }} />
+          VERIFYING ACCESS…
+        </div>
+      </main>
+    );
+  }
+
   return (
     <div className="az-premium-canvas login-screen">
       <TopTicker />
@@ -343,6 +521,8 @@ export default function LoginPage() {
                 ? 'Admin Access Portal' 
                 : isDualCustomer 
                 ? 'Select Destination Module' 
+                : singleAccess
+                ? singleAccess.title
                 : showRecovery 
                 ? 'Account Recovery' 
                 : 'AZPHUR Universal Portal'}
@@ -352,6 +532,8 @@ export default function LoginPage() {
                 ? 'Select destination gateway for administrative privileges.' 
                 : isDualCustomer 
                 ? 'Your profile is authorized for multiple sectors. Choose where you want to go:' 
+                : singleAccess
+                ? singleAccess.description
                 : showRecovery 
                 ? 'Provide your registered corporate email to generate a secure credential override uplink.' 
                 : 'Enter authorization credentials to initialize your ecosystem profile uplink.'}
@@ -398,6 +580,16 @@ export default function LoginPage() {
 
               <button onClick={() => navigateToModule('/s2b')} className="login-btn-premium btn-admin-dark">
                 GO TO S2B LOGISTICS (MODULE 01 CUSTOMERS) 📦
+              </button>
+            </div>
+          ) : singleAccess ? (
+            <div className="admin-routing-panel fade-in">
+              <span className="phase-label admin-alert-tag">✓ ACCESS GRANTED // CHOOSE DESTINATION</span>
+              <button onClick={() => navigateToModule(singleAccess.path)} className="login-btn-premium btn-admin-partner">
+                {singleAccess.buttonLabel}
+              </button>
+              <button onClick={() => navigateToModule('/')} className="login-btn-premium btn-admin-dark">
+                GO TO MAIN PAGE →
               </button>
             </div>
           ) : showRecovery ? (

@@ -215,9 +215,9 @@ async function resolveDestination(userEmail: string, accessToken: string): Promi
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    if ((res.headers.get('content-type') || '').includes('application/json')) {
+  if ((res.headers.get('content-type') || '').includes('application/json')) {
       const json = await res.json();
-      if (res.ok && json.success && json.partner) return '/funding-partners';
+      if (res.ok && json.success && json.partner) return '/login';
     }
   } catch (err) {
     console.error('Funding partner access check failed:', err);
@@ -228,23 +228,24 @@ async function resolveDestination(userEmail: string, accessToken: string): Promi
     supabase.from('module_01_customers').select('email').eq('email', userEmail).maybeSingle(),
   ]);
 
-  // Customer with both Solar and S2B: the home grid shows both modules
-  if (solarCheck.data && mod1Check.data) return '/';
+  // Customer with both Solar and S2B must choose a destination before entering.
+  // The chooser already lives on /login and reads the active Supabase session.
+  if (solarCheck.data && mod1Check.data) return '/login';
 
   const { data: installer } = await supabase.from('installers_whitelist').select('email').eq('email', userEmail).maybeSingle();
-  if (installer) return '/partner';
+  if (installer) return '/login';
 
   const { data: partner } = await supabase.from('partner_whitelist').select('email').eq('email', userEmail).maybeSingle();
   if (partner) return '/login'; // provider workspace chooser lives on /login
 
   const { data: driver } = await supabase.from('driver_profiles').select('email').eq('email', userEmail).maybeSingle();
-  if (driver) return '/EV/driver';
+  if (driver) return '/login';
 
   const { data: ev } = await supabase.from('module_05_customers').select('email').eq('email', userEmail).maybeSingle();
-  if (ev) return '/EV';
+  if (ev) return '/login';
 
-  if (solarCheck.data) return '/solar-quote';
-  if (mod1Check.data) return '/s2b';
+  if (solarCheck.data) return '/login';
+  if (mod1Check.data) return '/login';
 
   return '/'; // brand-new account: the home shows "Choose your ecosystem"
 }
@@ -286,6 +287,13 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
     setNotice('');
     setLoading(true);
 
+    // The home page also observes Supabase auth events. Mark this very short
+    // hand-off so it keeps the splash visible until /login has resolved the
+    // account access and displayed the correct choice panel.
+    try {
+      window.sessionStorage.setItem('azphur:post-login-routing', '1');
+    } catch { /* storage unavailable */ }
+
     const emailNormalized = email.toLowerCase().trim();
     const isAdminUser = ADMIN_EMAILS.includes(emailNormalized);
 
@@ -295,6 +303,7 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
       const { data, error: authError } = await supabase.auth.signInWithPassword({ email: emailNormalized, password });
 
       if (authError || !data.session || !data.user) {
+        try { window.sessionStorage.removeItem('azphur:post-login-routing'); } catch { /* storage unavailable */ }
         (window as unknown as { IS_ADMIN_LOGGING_IN?: boolean }).IS_ADMIN_LOGGING_IN = false;
         setError(authError?.message || 'Email or password not recognized. Please try again.');
         setLoading(false);
@@ -312,12 +321,14 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
 
       const destination = await resolveDestination(emailNormalized, data.session.access_token);
       if (destination === '/') {
+        try { window.sessionStorage.removeItem('azphur:post-login-routing'); } catch { /* storage unavailable */ }
         // Already on "/": the auth listener in the home page swaps this view for the dashboard.
         router.refresh();
       } else {
         router.push(destination);
       }
     } catch (err) {
+      try { window.sessionStorage.removeItem('azphur:post-login-routing'); } catch { /* storage unavailable */ }
       console.error('Login error:', err);
       setError('Something went wrong while signing in. Please try again.');
       setLoading(false);
@@ -349,7 +360,14 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
     setOauthLoading(provider);
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider,
-      options: { redirectTo: window.location.origin },
+      options: {
+        // Reuse the same protected post-login access resolver used by the
+        // password flow, rather than exposing the main page first.
+        redirectTo: `${window.location.origin}/login`,
+        // Google must ask which account to use; never silently reuse a
+        // different Google account active in the browser.
+        ...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {}),
+      },
     });
     if (oauthError) {
       setError(`${provider === 'google' ? 'Google' : 'Apple'} sign-in is not available yet.`);

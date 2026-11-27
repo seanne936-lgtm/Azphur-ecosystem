@@ -76,8 +76,8 @@ export default function PrivacyPolicy() {
             If you have any specific inquiries regarding privacy safeguards, reach out to our privacy administration desk:
           </p>
           <p style={{ marginTop: '10px' }}>
-            <a href="mailto:azphur@gmail.com" style={{ color: '#00838f', textDecoration: 'none', fontWeight: 'bold' }}>
-              azphur@gmail.com
+            <a href="mailto:contact@azphur.com" style={{ color: '#00838f', textDecoration: 'none', fontWeight: 'bold' }}>
+              contact@azphur.com
             </a>
           </p>
         </div>

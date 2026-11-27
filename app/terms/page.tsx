@@ -55,7 +55,7 @@ export default function TermsAndConditions() {
                 <tr style={{ borderBottom: '1px solid #e0e0e0' }}>
                   <td style={{ padding: '12px', border: '1px solid #e0e0e0', fontWeight: 'bold' }}>Support & Conduct</td>
                   <td style={{ padding: '12px', border: '1px solid #e0e0e0' }}>How are user requests and inquiries handled?</td>
-                  <td style={{ padding: '12px', border: '1px solid #e0e0e0' }}>Handled professionally via official contact channels (azphur@gmail.com).</td>
+                  <td style={{ padding: '12px', border: '1px solid #e0e0e0' }}>Handled professionally via official contact channels (contact@azphur.com).</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #e0e0e0' }}>
                   <td style={{ padding: '12px', border: '1px solid #e0e0e0', fontWeight: 'bold' }}>Intellectual Property</td>
@@ -76,8 +76,8 @@ export default function TermsAndConditions() {
             For any legal or formal clarification regarding these terms, please contact our administrative department:
           </p>
           <p style={{ marginTop: '10px' }}>
-            <a href="mailto:azphur@gmail.com" style={{ color: '#00838f', textDecoration: 'none', fontWeight: 'bold' }}>
-              azphur@gmail.com
+            <a href="mailto:contact@azphur.com" style={{ color: '#00838f', textDecoration: 'none', fontWeight: 'bold' }}>
+              contact@azphur.com
             </a>
           </p>
         </div>
