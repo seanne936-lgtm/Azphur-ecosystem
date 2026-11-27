@@ -54,72 +54,54 @@ const AppleIcon = () => (
 );
 
 /* ------------------------------------------------------------------ */
-/*  Hero illustration (original artwork: sun, solar field, EV charge)  */
+/*  Hero illustration (neutral green-energy concept)                   */
 /* ------------------------------------------------------------------ */
 
 const HeroIllustration = () => (
-  <svg className="azl-illustration" viewBox="0 0 420 270" role="img" aria-label="Solar panels and an electric car charging">
+  <svg className="azl-illustration" viewBox="0 0 420 270" role="img" aria-label="Green energy concept">
     <defs>
       <radialGradient id="azlSun" cx="50%" cy="50%" r="50%">
         <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
         <stop offset="60%" stopColor="#ffffff" stopOpacity=".35" />
         <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
       </radialGradient>
-      <linearGradient id="azlPanel" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#0e7490" />
-        <stop offset="100%" stopColor="#0f172a" />
-      </linearGradient>
-      <linearGradient id="azlCar" x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id="azlLeaf" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stopColor="#ffffff" />
-        <stop offset="100%" stopColor="#d6f3f7" />
+        <stop offset="100%" stopColor="#c6f1e3" />
       </linearGradient>
     </defs>
 
-    {/* sun */}
+    {/* glow */}
     <circle cx="322" cy="62" r="74" fill="url(#azlSun)" />
-    <circle cx="322" cy="62" r="26" fill="#ffffff" />
+    <circle cx="322" cy="62" r="20" fill="#ffffff" fillOpacity=".9" />
 
     {/* hills */}
     <path d="M0 210 C70 160 150 170 220 195 C290 220 350 175 420 190 L420 270 L0 270 Z" fill="rgba(255,255,255,.22)" />
     <path d="M0 232 C90 200 170 220 250 226 C330 232 380 212 420 218 L420 270 L0 270 Z" fill="rgba(255,255,255,.34)" />
 
-    {/* solar field */}
-    <g>
-      {[0, 1, 2].map((i) => (
-        <g key={i} transform={`translate(${38 + i * 58} ${150 + (i % 2) * 6})`}>
-          <path d="M0 52 L16 0 H62 L46 52 Z" fill="url(#azlPanel)" stroke="#ffffff" strokeOpacity=".7" strokeWidth="1.5" />
-          <path d="M5 34 H52 M10 17 H57 M24 0 L8 52 M40 0 L24 52" stroke="#67e8f9" strokeOpacity=".55" strokeWidth="1" />
-          <path d="M23 52 V74 M12 74 H34" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" />
-        </g>
-      ))}
+    {/* energy rings */}
+    <g fill="none" stroke="#ffffff">
+      <ellipse cx="190" cy="148" rx="98" ry="98" strokeOpacity=".34" strokeWidth="1.5" strokeDasharray="3 7" />
+      <ellipse cx="190" cy="148" rx="126" ry="120" strokeOpacity=".2" strokeWidth="1.2" />
+      <path d="M62 196 C110 168 150 214 200 190 C250 166 290 206 350 176" strokeOpacity=".55" strokeWidth="2" strokeLinecap="round" />
+      <path d="M70 214 C120 190 160 228 210 208 C260 188 300 222 360 198" strokeOpacity=".3" strokeWidth="1.5" strokeLinecap="round" />
     </g>
 
-    {/* charger */}
-    <g transform="translate(236 128)">
-      <rect x="0" y="0" width="34" height="84" rx="10" fill="#ffffff" />
-      <rect x="6" y="9" width="22" height="18" rx="5" fill="#0891b2" />
-      <path d="M18 12 L13 20 H18 L16 25 L23 16 H18 Z" fill="#ffffff" />
-      <path d="M34 48 C58 48 52 82 76 82" fill="none" stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
-      <rect x="-6" y="82" width="46" height="8" rx="4" fill="rgba(15,23,42,.35)" />
+    {/* leaf */}
+    <g transform="translate(190 148)">
+      <path d="M0 -84 C58 -50 72 22 0 84 C-72 22 -58 -50 0 -84 Z" fill="url(#azlLeaf)" stroke="#ffffff" strokeOpacity=".8" strokeWidth="1.5" />
+      <path d="M0 -62 V84" stroke="#0e7490" strokeOpacity=".5" strokeWidth="2" strokeLinecap="round" />
+      <path d="M0 -26 L26 -46 M0 4 L34 -20 M0 34 L26 14 M0 -26 L-26 -46 M0 4 L-34 -20 M0 34 L-26 14" stroke="#0e7490" strokeOpacity=".4" strokeWidth="1.6" strokeLinecap="round" fill="none" />
     </g>
 
-    {/* car */}
-    <g transform="translate(296 150)">
-      <path d="M6 58 C6 44 12 38 24 34 L44 14 C48 9 54 7 60 7 H92 C100 7 106 11 110 18 L120 34 C128 36 132 42 132 52 V62 H6 Z" fill="url(#azlCar)" />
-      <path d="M52 17 H64 V34 H40 Z M72 17 H92 L102 34 H72 Z" fill="#0891b2" fillOpacity=".55" />
-      <rect x="6" y="56" width="126" height="8" rx="4" fill="#0f172a" fillOpacity=".15" />
-      <circle cx="36" cy="64" r="13" fill="#0f172a" />
-      <circle cx="36" cy="64" r="5" fill="#67e8f9" />
-      <circle cx="102" cy="64" r="13" fill="#0f172a" />
-      <circle cx="102" cy="64" r="5" fill="#67e8f9" />
-    </g>
-
-    {/* sparkles */}
+    {/* orbiting nodes */}
     <g fill="#ffffff">
-      <circle cx="120" cy="86" r="3" opacity=".8" />
-      <circle cx="200" cy="48" r="2.4" opacity=".7" />
-      <circle cx="60" cy="58" r="2" opacity=".6" />
-      <path d="M372 150 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 Z" opacity=".85" />
+      <circle cx="288" cy="148" r="5" />
+      <circle cx="92" cy="148" r="3.5" opacity=".8" />
+      <circle cx="262" cy="70" r="3" opacity=".75" />
+      <circle cx="118" cy="82" r="2.4" opacity=".6" />
+      <circle cx="190" cy="28" r="2.6" opacity=".7" />
+      <path d="M356 132 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 Z" opacity=".85" />
     </g>
   </svg>
 );
