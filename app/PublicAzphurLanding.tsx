@@ -459,6 +459,27 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
         .azl-signup button:hover { text-decoration: underline; }
         .azl-secure { margin: 18px 0 0; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .6px; color: #9db0bb; }
 
+
+        /* ---------- ERROR TOAST ---------- */
+        .azl-toast {
+          position: fixed; z-index: 1000; top: 18px; left: 50%; transform: translateX(-50%);
+          width: calc(100% - 24px); max-width: 540px; display: flex; align-items: flex-start; gap: 14px;
+          padding: 14px 14px 14px 16px; border-radius: 20px; overflow: hidden;
+          background: linear-gradient(135deg, #fff5f4 0%, #fde8e6 100%); border: 1px solid #f2b8b3;
+          box-shadow: 0 22px 50px rgba(153,27,27,.18), 0 2px 0 rgba(255,255,255,.8) inset;
+          animation: azlToastIn .5s cubic-bezier(.2,.9,.3,1) both;
+        }
+        .azl-toast::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #ef4444, #b91c1c); }
+        .azl-toast-icon { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #ef4444, #b91c1c); box-shadow: 0 8px 16px rgba(185,28,28,.28); margin-left: 4px; }
+        .azl-toast-body { flex: 1; min-width: 0; padding-top: 1px; }
+        .azl-toast-body strong { display: block; font-size: 14.5px; font-weight: 800; letter-spacing: -.2px; color: #7f1d1d; }
+        .azl-toast-body span { display: block; margin-top: 3px; font-size: 13px; line-height: 1.45; font-weight: 500; color: #9f3a38; }
+        .azl-toast-close { flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: 10px; cursor: pointer; display: grid; place-items: center; background: rgba(185,28,28,.08); color: #991b1b; transition: background .16s ease, transform .16s ease; }
+        .azl-toast-close:hover { background: rgba(185,28,28,.16); transform: scale(1.06); }
+        .azl-toast-close:focus-visible { outline: 3px solid rgba(239,68,68,.35); outline-offset: 2px; }
+        @keyframes azlToastIn { from { opacity: 0; transform: translate(-50%, -24px) scale(.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+        @media (prefers-reduced-motion: reduce) { .azl-toast { animation: none; } }
+
         /* ---------- HOW IT WORKS ---------- */
         .azl-how { padding: 8px 24px 40px; background: #fff; }
         .azl-how-inner { max-width: 1040px; margin: 0 auto; }
@@ -500,6 +521,27 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
         @media (prefers-reduced-motion: reduce) { .azl-root { animation: none; } }
       `}</style>
 
+      {error && (
+        <div className="azl-toast" role="alert" aria-live="assertive">
+          <span className="azl-toast-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 7v6" /><path d="M12 17.2v.01" /></svg>
+          </span>
+          <div className="azl-toast-body">
+            <strong>Oops! Something doesn&apos;t look right</strong>
+            <span>
+              {/invalid login credentials|not recognized/i.test(error)
+                ? "The email or password you entered is incorrect, or this account doesn't exist. Please check and try again."
+                : /invalid format|unable to validate|missing email|valid email|invalid email|validation/i.test(error)
+                  ? "That email address doesn't look right. Please check it and try again."
+                  : error}
+            </span>
+          </div>
+          <button type="button" className="azl-toast-close" aria-label="Dismiss message" onClick={() => setError('')}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+      )}
+
       <div className="azl-split">
         {/* ---------------- HERO ---------------- */}
         <section className="azl-hero" aria-label="AZPHUR">
@@ -532,7 +574,7 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
                 <h1 className="azl-title">Welcome Back</h1>
                 <p className="azl-sub">Log in to your AZPHUR workspace to continue your project.</p>
 
-                <form className="azl-form" onSubmit={handleLogin} noValidate={false}>
+                <form className="azl-form" onSubmit={handleLogin} noValidate>
                   <label className="azl-field">
                     <MailIcon />
                     <input
@@ -581,7 +623,6 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
                     </button>
                   </div>
 
-                  {error && <p className="azl-msg azl-msg--error" role="alert">{error}</p>}
 
                   <button type="submit" className="azl-primary" disabled={loading}>
                     {loading ? 'Signing in…' : 'Log In'}
@@ -623,7 +664,6 @@ export default function PublicAzphurLanding({ onRegister }: PublicAzphurLandingP
                     />
                   </label>
 
-                  {error && <p className="azl-msg azl-msg--error" role="alert">{error}</p>}
                   {notice && <p className="azl-msg azl-msg--ok" role="status">{notice}</p>}
 
                   <button type="submit" className="azl-primary" disabled={loading}>

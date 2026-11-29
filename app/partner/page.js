@@ -1,5 +1,13 @@
 "use client";
 
+function proposalPresentationHTML(proposal, provider) {
+  const escape = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])).replace(/\r?\n/g, '<br/>');
+  const fields = [['partner_description','About this partner'],['proposal_description','Proposed solution'],['inclusions','Included'],['exclusions','Excluded'],['valid_until','Proposal valid until'],['special_conditions','Special conditions'], ...(provider ? [['equipment_warranty','Equipment warranty']] : [])];
+  return fields.filter(([key]) => String(proposal?.[key] ?? '').trim()).map(([key,label]) => '<div style="margin:12px 0;overflow-wrap:anywhere;page-break-inside:avoid"><strong>' + label + '</strong><div>' + escape(proposal[key]) + '</div></div>').join('');
+}
+
+
+
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
@@ -26,6 +34,38 @@ export default function PartnerDashboard() {
   });
 
   const [quoteInputs, setQuoteInputs] = useState({});
+  const [partnerDescription, setPartnerDescription] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setProfileLoaded(false);
+    setPartnerDescription('');
+    if (entityType !== 'provider' && entityType !== 'installer') return;
+    (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) return;
+        const response = await fetch('/api/v1/partner-profile?entity_type=' + entityType, { headers: { Authorization: 'Bearer ' + data.session.access_token }, cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to load partner profile.');
+        if (active) { setPartnerDescription(result.partner_description || ''); setProfileLoaded(true); }
+      } catch (error) { console.error('Partner profile load failed:', error); }
+    })();
+    return () => { active = false; };
+  }, [entityType, selectedEntityName]);
+  async function savePartnerDescription() {
+    setProfileSaving(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) throw new Error('Authentication required.');
+      const response = await fetch('/api/v1/partner-profile', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token }, body: JSON.stringify({ entity_type: entityType, partner_description: partnerDescription }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Unable to save profile.');
+      alert('Partner presentation saved. It will be used for new proposals.');
+    } catch (error) { alert(error.message || 'Unable to save profile.'); }
+    finally { setProfileSaving(false); }
+  }
 
   const [savingItem, setSavingItem] = useState(false);
   const [formSku, setFormSku] = useState('');
@@ -43,6 +83,31 @@ export default function PartnerDashboard() {
   const [instFormDescription, setInstFormDescription] = useState('');
   const [savingInstItem, setSavingInstItem] = useState(false);
 
+
+  // Header "detach" on scroll: presentation only (toggles a CSS class on the nav).
+  useEffect(() => {
+    let raf = 0;
+    let floating = false;
+    const apply = () => {
+      raf = 0;
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const next = floating ? y > 6 : y > 36;
+      if (next !== floating) {
+        floating = next;
+        const nav = document.querySelector('.nav-partner');
+        if (nav) nav.classList.toggle('is-floating', floating);
+      }
+    };
+    const onScroll = () => { if (!raf) raf = window.requestAnimationFrame(apply); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    onScroll();
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [mounted, checkingAuth]);
 
   useEffect(() => {
     setMounted(true);
@@ -226,6 +291,7 @@ export default function PartnerDashboard() {
               <p style="margin: 0;"><strong>WORKMANSHIP TERMS:</strong> ${workmanshipTerms}</p>
               <p style="margin: 0;"><strong>LABOR COST:</strong>  ₱ ${taxBreakdown.base.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
             `}
+            ${proposalPresentationHTML(proposalData, type === 'provider')}
             <p style="margin: 8px 0 0;"><strong>TAX PROFILE:</strong> ${proposalTaxProfile.vatRegistered ? `VAT ${proposalTaxProfile.vatRate}%` : 'NON-VAT'}</p>
             <p style="margin: 0;"><strong>VAT AMOUNT:</strong>  ₱ ${taxBreakdown.vat.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
             <p style="margin: 0;"><strong>PARTNER PAYABLE TOTAL:</strong>  ₱ ${taxBreakdown.total.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
@@ -330,6 +396,7 @@ export default function PartnerDashboard() {
           action: 'save_quotation',
           entity_type: currentEntityType,
           ...proposalPayload,
+          ...(!isFinalQuote ? Object.fromEntries(["proposal_description","inclusions","exclusions","valid_until","special_conditions","equipment_warranty"].filter(key => entityType === 'provider' || key !== 'equipment_warranty').map(key => [key, inputState[key] || ''])) : {}),
           ...(isFinalQuote ? leadUpdatePayload : {})
         })
       });
@@ -1010,7 +1077,7 @@ export default function PartnerDashboard() {
   });
 
 return (
-    <div className="partner-canvas">
+    <div className={`partner-canvas${entityType === 'provider' ? ' theme-provider' : entityType === 'installer' ? ' theme-installer' : ''}`}>
       <style jsx global>{`
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap');
 
@@ -1039,7 +1106,7 @@ return (
         @keyframes blobB { 0% { transform: translate(0, 0) scale(1); } 100% { transform: translate(-18vw, -22vh) scale(1.15); } }
 
         .partner-canvas {
-          --navy: #0a1f3d; --navy-2: #12305a; --cyan: #06b6d4; --cyan-d: #0891b2; --cyan-soft: #e1f4f7; --cyan-mid: #bfe9f0;
+          --navy: var(--navy); --navy-2: var(--navy-2); --cyan: var(--cyan); --cyan-d: var(--cyan-d); --cyan-soft: var(--cyan-soft); --cyan-mid: #bfe9f0;
           --cream: #f7f2e8; --cream-2: #fbf8f1; --line: rgba(10, 31, 61, .14); --text: #3b4a63;
           --display: "Plus Jakarta Sans", "Inter", sans-serif;
           position: relative; z-index: 1; background: transparent !important; min-height: 100vh; color: var(--navy);
@@ -1078,7 +1145,99 @@ return (
         .btn-back:hover { background: var(--navy); color: #fff; border-color: var(--navy); transform: translateY(-2px); }
         .btn-back:active { transform: translateY(0) scale(.97); }
 
+
+        /* Il header deve restare incollato mentre scrolli: overflow hidden su html/body bloccava lo sticky */
+        html, body { overflow-x: clip !important; }
+        .nav-partner { position: sticky !important; top: 0 !important; }
+
+        /* ---------------- HEADER FLOTTANTE ---------------- */
+        .nav-partner {
+          width: 100%; max-width: 100%; will-change: transform;
+          transition: transform .55s cubic-bezier(.2,1.15,.3,1), width .55s cubic-bezier(.2,1.05,.3,1), max-width .55s cubic-bezier(.2,1.05,.3,1),
+                      border-radius .45s ease, background .35s ease, box-shadow .45s ease, border-color .35s ease;
+          border-radius: 0; animation: dropIn .8s cubic-bezier(.2,.9,.3,1) backwards;
+        }
+        .nav-partner::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; pointer-events: none; opacity: 0; background: linear-gradient(90deg, transparent, var(--cyan), transparent); transition: opacity .4s ease; }
+        .nav-partner.is-floating {
+          transform: translateY(12px); width: calc(100% - 28px); max-width: 1180px; border-radius: 22px;
+          background: rgba(251, 248, 241, .92); border: 1px solid var(--line);
+          box-shadow: 0 22px 50px rgba(10, 31, 61, .16), 0 2px 0 rgba(255, 255, 255, .7) inset;
+        }
+        .nav-partner.is-floating::after { opacity: .9; }
+        .nav-partner .logo-group { position: relative; }
+        .nav-partner .logo-motto { background: linear-gradient(90deg, var(--navy-2), var(--cyan-d)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
+        .nav-partner .main-logo { padding-right: 10px; border-right: 1px solid var(--line); height: 28px; box-sizing: content-box; }
+        .az-role-chip {
+          flex: 0 0 auto; padding: 4px 11px; border-radius: 999px; font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase;
+          color: var(--navy-2); background: var(--cyan-soft); border: 1px solid var(--cyan-mid);
+        }
+        .nav-partner .btn-back { border-radius: 999px; padding: 8px 18px; }
+        @media (max-width: 768px) {
+          .nav-partner.is-floating { transform: translateY(8px); width: calc(100% - 16px); border-radius: 18px; }
+          .nav-partner .main-logo { padding-right: 8px; }
+          .az-role-chip { font-size: 8px; padding: 3px 8px; letter-spacing: 1px; }
+        }
+        @media (prefers-reduced-motion: reduce) { .nav-partner { transition: none; } }
+
+        /* ---------------- TEMI PER RUOLO ---------------- */
+        /* Provider: verde chiaro / menta. Installer: verde scuro / foresta. */
+        .partner-canvas.theme-provider {
+          --navy: #14586b; --navy-2: #1f7a90; --cyan: #7fdbe8; --cyan-d: #1aa6bf; --cyan-soft: #e0f5f8; --cyan-mid: #b8e6ee;
+          --cream: #e8f6f9; --cream-2: #f3fbfc; --line: rgba(20, 88, 107, .18); --text: #3d6573;
+        }
+        .partner-canvas.theme-installer {
+          --navy: #081a36; --navy-2: #102a52; --cyan: #2a5fa8; --cyan-d: #1d4a8a; --cyan-soft: #d9e3f2; --cyan-mid: #a9bfdf;
+          --cream: #e6ebf3; --cream-2: #f0f3f8; --line: rgba(8, 26, 54, .2); --text: #33466a;
+        }
+        body:has(.theme-provider) { background-color: #e6f5f8 !important; background-image: linear-gradient(rgba(20, 88, 107, .06) 1px, transparent 1px), linear-gradient(90deg, rgba(20, 88, 107, .06) 1px, transparent 1px) !important; }
+        body:has(.theme-provider)::before { background: rgba(127, 219, 232, .45); }
+        body:has(.theme-provider)::after { background: rgba(26, 166, 191, .22); }
+        body:has(.theme-installer) { background-color: #e2e8f1 !important; background-image: linear-gradient(rgba(8, 26, 54, .07) 1px, transparent 1px), linear-gradient(90deg, rgba(8, 26, 54, .07) 1px, transparent 1px) !important; }
+        body:has(.theme-installer)::before { background: rgba(42, 95, 168, .28); }
+        body:has(.theme-installer)::after { background: rgba(8, 26, 54, .3); }
+        .theme-provider .nav-partner:not(.is-floating) { background: rgba(243, 251, 252, .85); }
+        .theme-installer .nav-partner:not(.is-floating) { background: rgba(240, 243, 248, .86); }
+        .theme-provider .nav-partner.is-floating { background: rgba(243, 251, 252, .94); }
+        .theme-installer .nav-partner.is-floating { background: rgba(240, 243, 248, .95); }
+        .theme-provider .status-orb, .theme-installer .status-orb { background: var(--cyan); }
+        .theme-provider .az-pres::after, .theme-installer .az-pres::after { background: radial-gradient(circle, color-mix(in srgb, var(--cyan) 22%, transparent), transparent 70%); }
+
         .container { max-width: 1200px; margin: 0 auto; padding: 0 15px 60px; box-sizing: border-box; width: 100%; }
+
+
+        /* ---------------- PARTNER PRESENTATION ---------------- */
+        .partner-canvas .az-pres {
+          position: relative; overflow: hidden; box-sizing: border-box; width: calc(100% - 30px); max-width: 1170px; margin: 6px auto 8px;
+          padding: 24px 26px 26px; border-radius: 26px; background: var(--cream-2); border: 1px solid var(--line);
+          box-shadow: 0 24px 56px rgba(10, 31, 61, .10); animation: dropIn .7s cubic-bezier(.2,.9,.3,1) backwards;
+        }
+        .partner-canvas .az-pres::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, var(--cyan), var(--navy-2)); }
+        .partner-canvas .az-pres::after { content: ""; position: absolute; right: -70px; top: -70px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(6,182,212,.16), transparent 70%); pointer-events: none; }
+        .partner-canvas .az-pres h3 {
+          position: relative; margin: 0 0 6px; font-family: var(--display); font-size: 20px; font-weight: 800; letter-spacing: -.6px; color: var(--navy);
+          display: flex; align-items: center; gap: 10px;
+        }
+        .partner-canvas .az-pres h3::before { content: ""; width: 22px; height: 2px; border-radius: 2px; background: var(--cyan); flex: 0 0 auto; }
+        .partner-canvas .az-pres p { position: relative; margin: 0 0 16px; max-width: 720px; font-size: 13px; line-height: 1.6; color: var(--text); }
+        .partner-canvas .az-pres textarea {
+          position: relative; display: block; width: 100%; box-sizing: border-box; padding: 14px 16px; border-radius: 16px; resize: vertical; min-height: 110px;
+          border: 1px solid var(--line); background: #fff; color: var(--navy); font-family: 'Inter', sans-serif; font-size: 14px; line-height: 1.55;
+          transition: border-color .18s ease, box-shadow .18s ease;
+        }
+        .partner-canvas .az-pres textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 4px rgba(6,182,212,.16); }
+        .partner-canvas .az-pres textarea:disabled { background: var(--cyan-soft); opacity: .7; }
+        .partner-canvas .az-pres button {
+          position: relative; margin-top: 14px; padding: 12px 22px; border: 0; border-radius: 999px; cursor: pointer;
+          background: linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 100%); color: #fff;
+          font-family: 'Inter', sans-serif; font-size: 12px; font-weight: 800; letter-spacing: .6px;
+          box-shadow: 0 10px 22px rgba(10, 31, 61, .22);
+        }
+        .partner-canvas .az-pres button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(10, 31, 61, .28); }
+        @media (max-width: 768px) {
+          .partner-canvas .az-pres { padding: 20px 18px 22px; border-radius: 22px; }
+          .partner-canvas .az-pres button { width: 100%; }
+        }
+        @media (prefers-reduced-motion: reduce) { .partner-canvas .az-pres { animation: none; } }
 
         /* ---------------- AUTH CARD ---------------- */
         .auth-card {
@@ -1175,9 +1334,15 @@ return (
           <img src="/logo-azphur.avif" alt="AZPHUR" className="main-logo" onClick={() => window.location.href='/'} />
           <span className="logo-motto">Shaping Sustainable Possibilities</span>
           <span className="status-orb"></span>
+          {(entityType === 'provider' || entityType === 'installer') && <span className="az-role-chip">{entityType === 'provider' ? 'Provider' : 'Installer'}</span>}
         </div>
         <Link href="/" className="btn-back" aria-label="Back to AZPHUR main page">← BACK</Link>
       </nav>
+      {(entityType === 'provider' || entityType === 'installer') && <section className="az-pres">
+        <h3>Your partner presentation</h3><p>Describe your company and expertise. This presentation is shared with customers in new proposals.</p>
+        <textarea rows={4} maxLength={4000} disabled={!profileLoaded || profileSaving} value={partnerDescription} onChange={e => setPartnerDescription(e.target.value)} />
+        <button type="button" disabled={!profileLoaded || profileSaving} onClick={savePartnerDescription}>{profileSaving ? 'Saving…' : 'Save partner presentation'}</button>
+      </section>}
 
       <div className="container">
         {authError ? (
@@ -1238,7 +1403,7 @@ return (
   }} 
   style={{
     background: '#fff', 
-    color: '#0891b2', 
+    color: 'var(--cyan-d)', 
     border: 'none', 
     padding: '8px 14px', 
     borderRadius: '8px', 
@@ -1262,7 +1427,7 @@ return (
          {!isAdmin && (
   <div style={{marginBottom: '40px', boxSizing: 'border-box', width: '100%'}}>
     <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '8px'}}>
-      <h3 style={{fontSize: '15px', color: '#0a1f3d', margin: 0, wordBreak: 'break-word'}}>
+      <h3 style={{fontSize: '15px', color: 'var(--navy)', margin: 0, wordBreak: 'break-word'}}>
         💷 Active Client Quotations & Payments Hub
       </h3>
       <span style={{fontSize: '10px', color: '#3b4a63', fontFamily: 'monospace'}}>
@@ -1378,18 +1543,18 @@ return (
           };
 
           return (
-            <div key={lead.id} className="lead-card" style={{ background: '#fff', border: '2px solid #06b6d4', padding: '15px', borderRadius: '16px', marginBottom: '15px', boxSizing: 'border-box', position: 'relative', overflow: 'hidden', width: '100%' }}>
-              <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '6px', background: '#0891b2' }}></div>
+            <div key={lead.id} className="lead-card" style={{ background: '#fff', border: '2px solid var(--cyan)', padding: '15px', borderRadius: '16px', marginBottom: '15px', boxSizing: 'border-box', position: 'relative', overflow: 'hidden', width: '100%' }}>
+              <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '6px', background: 'var(--cyan-d)' }}></div>
               
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingLeft: '8px', flexWrap: 'wrap', gap: '5px' }}>
-                <span style={{ fontSize: '10px', color: '#0891b2', fontWeight: 900, fontFamily: 'monospace' }}>TX REF: {lead.id?.split('-')[0].toUpperCase()}</span>
+                <span style={{ fontSize: '10px', color: 'var(--cyan-d)', fontWeight: 900, fontFamily: 'monospace' }}>TX REF: {lead.id?.split('-')[0].toUpperCase()}</span>
                 <span style={{ background: '#dcfce7', color: '#166534', padding: '3px 8px', borderRadius: '6px', fontSize: '8px', fontWeight: 900 }}>OFFICIALLY SELECTED</span>
               </div>
 
               <div style={{ paddingLeft: '8px', marginBottom: '15px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
-                  <h4 style={{ margin: '0 0 4px 0', fontSize: '15px', color: '#0a1f3d', wordBreak: 'break-word', flex: 1, minWidth: '150px' }}>{customerName}</h4>
-                  <span style={{ background: hasThisEntitySubmitted ? '#e1f4f7' : '#dcfce7', color: hasThisEntitySubmitted ? '#12305a' : '#166534', padding: '3px 8px', borderRadius: '6px', fontSize: '9px', fontWeight: 900, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                  <h4 style={{ margin: '0 0 4px 0', fontSize: '15px', color: 'var(--navy)', wordBreak: 'break-word', flex: 1, minWidth: '150px' }}>{customerName}</h4>
+                  <span style={{ background: hasThisEntitySubmitted ? 'var(--cyan-soft)' : '#dcfce7', color: hasThisEntitySubmitted ? 'var(--navy-2)' : '#166534', padding: '3px 8px', borderRadius: '6px', fontSize: '9px', fontWeight: 900, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
                     {hasThisEntitySubmitted ? 'LOCKED' : 'NEW'}
                   </span>
                 </div>
@@ -1398,13 +1563,13 @@ return (
                   Monthly Bill: <strong>₱{Number(customerBill).toLocaleString()}</strong> | Roof Type: <strong>{roofType || 'N/A'}</strong>
                 </div>
 
-                <div style={{ fontSize: '11px', color: '#0891b2', fontWeight: 700, fontFamily: 'monospace', wordBreak: 'break-word' }}>
+                <div style={{ fontSize: '11px', color: 'var(--cyan-d)', fontWeight: 700, fontFamily: 'monospace', wordBreak: 'break-word' }}>
                   📍 INSTALLATION ADDRESS: {customerAddress}
                 </div>
               </div>
 
               <div style={{ background: '#fbf8f1', border: '1px solid rgba(10,31,61,.12)', borderRadius: '12px', padding: '12px', marginBottom: '15px', boxSizing: 'border-box' }}>
-                <div style={{ fontSize: '10px', fontWeight: 900, color: '#12305a', letterSpacing: '0.5px', marginBottom: '10px', fontFamily: 'monospace', wordBreak: 'break-word' }}>
+                <div style={{ fontSize: '10px', fontWeight: 900, color: 'var(--navy-2)', letterSpacing: '0.5px', marginBottom: '10px', fontFamily: 'monospace', wordBreak: 'break-word' }}>
                   GENERATE_OFFICIAL_QUOTE ({taxProfile.vatRegistered ? `VAT ${taxProfile.vatRate}%` : 'NON-VAT'})
                 </div>
 
@@ -1430,15 +1595,15 @@ return (
                 </div>
 
                 {hasThisEntitySubmitted && (
-                  <div style={{ fontSize: '10px', fontWeight: 900, color: '#12305a', marginBottom: '10px', fontFamily: 'monospace' }}>
+                  <div style={{ fontSize: '10px', fontWeight: 900, color: 'var(--navy-2)', marginBottom: '10px', fontFamily: 'monospace' }}>
                     🔒 YOUR QUOTE LOCKED (PRICE FIXED)
                   </div>
                 )}
 
                 <div style={{ marginBottom: '15px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <span style={{ fontSize: '10px', fontWeight: 900, color: '#0a1f3d', fontFamily: 'monospace' }}>INITIAL_DOWN_PAYMENT:</span>
-                    <span style={{ fontSize: '11px', fontWeight: 900, color: '#12305a', fontFamily: 'monospace' }}>{dpPercent}%</span>
+                    <span style={{ fontSize: '10px', fontWeight: 900, color: 'var(--navy)', fontFamily: 'monospace' }}>INITIAL_DOWN_PAYMENT:</span>
+                    <span style={{ fontSize: '11px', fontWeight: 900, color: 'var(--navy-2)', fontFamily: 'monospace' }}>{dpPercent}%</span>
                   </div>
                   <input 
                     type="range" 
@@ -1450,7 +1615,7 @@ return (
                     disabled={isPriceLocked}
                     style={{ 
                       width: '100%', 
-                      accentColor: '#12305a', 
+                      accentColor: 'var(--navy-2)', 
                       cursor: isPriceLocked ? 'not-allowed' : 'pointer' 
                     }}
                   />
@@ -1465,7 +1630,7 @@ return (
                   aria-busy={Boolean(savingLeadIds[lead.id])}
                   style={{ 
                     width: '100%', 
-                    background: isPriceLocked ? 'rgba(10,31,61,.18)' : '#0a1f3d', 
+                    background: isPriceLocked ? 'rgba(10,31,61,.18)' : 'var(--navy)', 
                     color: isPriceLocked ? '#3b4a63' : '#fff', 
                     border: 'none', 
                     padding: '12px', 
@@ -1485,7 +1650,7 @@ return (
               </div>
 
               <div style={{ background: '#fbf8f1', border: '1px solid rgba(10,31,61,.18)', padding: '12px', borderRadius: '12px', marginBottom: '15px', boxSizing: 'border-box' }}>
-                <div style={{ fontSize: '10px', fontWeight: 900, color: '#12305a', letterSpacing: '0.5px', marginBottom: '10px', fontFamily: 'monospace', wordBreak: 'break-word' }}>
+                <div style={{ fontSize: '10px', fontWeight: 900, color: 'var(--navy-2)', letterSpacing: '0.5px', marginBottom: '10px', fontFamily: 'monospace', wordBreak: 'break-word' }}>
                   YOUR ALLOCATION IN THE AZPHUR PROJECT PAYMENT
                 </div>
                 
@@ -1496,13 +1661,13 @@ return (
 
                 <div style={{ display: 'flex', flexDirection: 'column', fontSize: '10px', color: '#3b4a63', gap: '8px', marginBottom: '15px' }}>
                   <div style={{ width: '100%', background: '#fff', padding: '10px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.12)', boxSizing: 'border-box' }}>
-                    <span style={{ fontWeight: 700, color: '#0a1f3d' }}>Project Down Payment - Your Allocation:</span>
+                    <span style={{ fontWeight: 700, color: 'var(--navy)' }}>Project Down Payment - Your Allocation:</span>
                     <span style={{ display: 'block', marginTop: '6px', fontSize: '10px', padding: '3px 8px', borderRadius: '6px', background: isPaidInitial ? '#dcfce7' : '#fee2e2', color: isPaidInitial ? '#166534' : '#991b1b', fontWeight: 900, textAlign: 'center' }}>
                       {isPaidInitial ? '✓ Paid' : '⏳ Pending Deposit'}
                     </span>
                   </div>
                   <div style={{ width: '100%', background: '#fff', padding: '10px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.12)', boxSizing: 'border-box' }}>
-                    <span style={{ fontWeight: 700, color: '#0a1f3d' }}>Project Final Balance - Your Allocation:</span>
+                    <span style={{ fontWeight: 700, color: 'var(--navy)' }}>Project Final Balance - Your Allocation:</span>
                     <span style={{ display: 'block', marginTop: '6px', fontSize: '10px', padding: '3px 8px', borderRadius: '6px', background: isPaidBalance ? '#dcfce7' : '#fee2e2', color: isPaidBalance ? '#166534' : '#991b1b', fontWeight: 900, textAlign: 'center' }}>
                       {isPaidBalance ? '✓ Paid' : '⏳ Pending Balance'}
                     </span>
@@ -1514,13 +1679,13 @@ return (
                     {!isManuallyUnlocked ? (
                       <button 
                         onClick={() => handleToggleBalanceUnlock(lead.id, true)}
-                        style={{ width: '100%', background: '#0a1f3d', color: '#fff', border: 'none', padding: '10px', borderRadius: '8px', fontWeight: 900, fontSize: '10px', cursor: 'pointer', fontFamily: 'monospace', letterSpacing: '0.5px', boxSizing: 'border-box' }}
+                        style={{ width: '100%', background: 'var(--navy)', color: '#fff', border: 'none', padding: '10px', borderRadius: '8px', fontWeight: 900, fontSize: '10px', cursor: 'pointer', fontFamily: 'monospace', letterSpacing: '0.5px', boxSizing: 'border-box' }}
                       >
                         APPROVE YOUR FINAL ALLOCATION FOR PROJECT PAYMENT
                       </button>
                     ) : (
-                      <div style={{ background: '#e1f4f7', border: '1px solid #12305a', padding: '10px', borderRadius: '8px', textAlign: 'center', boxSizing: 'border-box' }}>
-                        <span style={{ fontSize: '10px', fontWeight: 900, color: '#12305a', fontFamily: 'monospace', display: 'block', marginBottom: '6px', wordBreak: 'break-word' }}>
+                      <div style={{ background: 'var(--cyan-soft)', border: '1px solid var(--navy-2)', padding: '10px', borderRadius: '8px', textAlign: 'center', boxSizing: 'border-box' }}>
+                        <span style={{ fontSize: '10px', fontWeight: 900, color: 'var(--navy-2)', fontFamily: 'monospace', display: 'block', marginBottom: '6px', wordBreak: 'break-word' }}>
                           🔓 YOUR FINAL ALLOCATION APPROVED FOR CUSTOMER PROJECT PAYMENT
                         </span>
                         <button 
@@ -1574,12 +1739,12 @@ return (
             
             {(entityType === 'provider' || isAdmin) && (
               <div style={{marginBottom: '40px', boxSizing: 'border-box', width: '100%'}}>
-                <h3 style={{fontSize: '15px', color: '#0a1f3d', marginBottom: '15px', wordBreak: 'break-word'}}>
+                <h3 style={{fontSize: '15px', color: 'var(--navy)', marginBottom: '15px', wordBreak: 'break-word'}}>
                   {isAdmin ? 'Global Hardware Provider Inventory' : `Hardware Catalog for ${selectedEntityName}`}
                 </h3>
                 
                 {entityType === 'provider' && (
-                  <div style={{background: '#fff', border: '3px solid #06b6d4', borderRadius: '16px', padding: '15px', marginBottom: '25px', boxSizing: 'border-box', width: '100%'}}>
+                  <div style={{background: '#fff', border: '3px solid var(--cyan)', borderRadius: '16px', padding: '15px', marginBottom: '25px', boxSizing: 'border-box', width: '100%'}}>
                     <span className="phase-label">ADD / UPDATE HARDWARE ITEM</span>
                     <form onSubmit={handleSaveProduct}>
                       <div style={{display: 'grid', gridTemplateColumns: '1fr', gap: '12px', marginTop: '12px'}}>
@@ -1594,7 +1759,7 @@ return (
                         <input type="number" step="0.01" placeholder="Price (₱)" value={formPrice} onChange={e => setFormPrice(e.target.value)} required style={{padding: '10px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.16)', fontSize: '11px', width: '100%', boxSizing: 'border-box'}} />
                         <input type="number" placeholder="Quantity" value={formQuantity} onChange={e => setFormQuantity(e.target.value)} required style={{padding: '10px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.16)', fontSize: '11px', width: '100%', boxSizing: 'border-box'}} />
                       </div>
-                      <button type="submit" disabled={savingItem} style={{marginTop: '15px', background: '#0891b2', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '8px', fontWeight: 900, fontSize: '10px', cursor: 'pointer', width: '100%', boxSizing: 'border-box'}}>
+                      <button type="submit" disabled={savingItem} style={{marginTop: '15px', background: 'var(--cyan-d)', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '8px', fontWeight: 900, fontSize: '10px', cursor: 'pointer', width: '100%', boxSizing: 'border-box'}}>
                         {savingItem ? 'SAVING...' : 'PUBLISH TO INVENTORY'}
                       </button>
                     </form>
@@ -1608,7 +1773,7 @@ return (
                     <div key={s.id} className="inventory-item-row" style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.16)', marginBottom: '10px', flexWrap: 'wrap', gap: '10px', boxSizing: 'border-box', width: '100%'}}>
                       <div style={{minWidth: 0, flex: 1}}>
                         <strong style={{wordBreak: 'break-word'}}>{s.name}</strong> <span style={{fontSize: '11px', color: '#3b4a63', wordBreak: 'break-word'}}>({s.provider_name})</span>
-                        <div style={{fontSize: '10px', color: '#0891b2', fontFamily: 'monospace', marginTop: '3px', wordBreak: 'break-word'}}>SKU: {s.id} | Category: {s.category || 'SOLAR'} | Price: <strong>₱{s.price}</strong></div>
+                        <div style={{fontSize: '10px', color: 'var(--cyan-d)', fontFamily: 'monospace', marginTop: '3px', wordBreak: 'break-word'}}>SKU: {s.id} | Category: {s.category || 'SOLAR'} | Price: <strong>₱{s.price}</strong></div>
                       </div>
                       <div className="inventory-actions" style={{display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap'}}>
                         <span style={{fontSize: '11px', whiteSpace: 'nowrap'}}>Qty: <strong>{s.quantity}</strong></span>
@@ -1616,7 +1781,7 @@ return (
                           <div style={{display: 'flex', gap: '5px', alignItems: 'center', flexWrap: 'wrap'}}>
                             <button onClick={() => handleProviderQuantityChange(s.id, -1)} style={{padding: '6px 10px', cursor: 'pointer', borderRadius: '4px', border: '1px solid rgba(10,31,61,.16)', background: '#fff'}}>-</button>
                             <button onClick={() => handleProviderQuantityChange(s.id, 1)} style={{padding: '6px 10px', cursor: 'pointer', borderRadius: '4px', border: '1px solid rgba(10,31,61,.16)', background: '#fff'}}>+</button>
-                            <button onClick={() => handleProviderPriceChange(s.id, s.price)} style={{fontSize: '9px', padding: '8px 10px', background: '#0891b2', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'}}>Edit Price</button>
+                            <button onClick={() => handleProviderPriceChange(s.id, s.price)} style={{fontSize: '9px', padding: '8px 10px', background: 'var(--cyan-d)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'}}>Edit Price</button>
                             <button onClick={() => handleDeleteProviderItem(s.id, s.name)} className="btn-delete" style={{fontSize: '9px', padding: '8px 10px', background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '6px', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'}}>Delete</button>
                           </div>
                         )}
@@ -1629,13 +1794,13 @@ return (
 
             {(entityType === 'installer' || isAdmin) && (
               <div style={{marginBottom: '40px', boxSizing: 'border-box', width: '100%'}}>
-                <h3 style={{fontSize: '15px', color: '#0a1f3d', marginBottom: '15px', wordBreak: 'break-word'}}>
+                <h3 style={{fontSize: '15px', color: 'var(--navy)', marginBottom: '15px', wordBreak: 'break-word'}}>
                   {isAdmin ? 'Global Installer Labor Catalog' : `Installer Services Catalog for ${selectedEntityName}`}
                 </h3>
 
                 {entityType === 'installer' && (
-                  <div style={{background: '#fff', border: '3px solid #12305a', borderRadius: '16px', padding: '15px', marginBottom: '25px', boxSizing: 'border-box', width: '100%'}}>
-                    <span className="phase-label" style={{color: '#12305a'}}>ADD / UPDATE INSTALLATION SERVICE</span>
+                  <div style={{background: '#fff', border: '3px solid var(--navy-2)', borderRadius: '16px', padding: '15px', marginBottom: '25px', boxSizing: 'border-box', width: '100%'}}>
+                    <span className="phase-label" style={{color: 'var(--navy-2)'}}>ADD / UPDATE INSTALLATION SERVICE</span>
                     <form onSubmit={handleSaveInstallerItem}>
                       <div style={{display: 'grid', gridTemplateColumns: '1fr', gap: '12px', marginTop: '12px'}}>
                         <input type="text" placeholder="Item Code (e.g. LAB-01)" value={instFormSku} onChange={e => setInstFormSku(e.target.value)} required style={{padding: '10px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.18)', fontSize: '11px', width: '100%', boxSizing: 'border-box'}} />
@@ -1649,7 +1814,7 @@ return (
                         <input type="number" placeholder="Capacity / Slots" value={instFormQuantity} onChange={e => setInstFormQuantity(e.target.value)} required style={{padding: '10px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.18)', fontSize: '11px', width: '100%', boxSizing: 'border-box'}} />
                       </div>
                       <input type="text" placeholder="Description..." value={instFormDescription} onChange={e => setInstFormDescription(e.target.value)} style={{width: '100%', marginTop: '12px', padding: '10px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.18)', fontSize: '11px', boxSizing: 'border-box'}} />
-                      <button type="submit" disabled={savingInstItem} style={{marginTop: '15px', background: '#12305a', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '8px', fontWeight: 900, fontSize: '10px', cursor: 'pointer', width: '100%', boxSizing: 'border-box'}}>
+                      <button type="submit" disabled={savingInstItem} style={{marginTop: '15px', background: 'var(--navy-2)', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '8px', fontWeight: 900, fontSize: '10px', cursor: 'pointer', width: '100%', boxSizing: 'border-box'}}>
                         {savingInstItem ? 'SAVING...' : 'PUBLISH SERVICE'}
                       </button>
                     </form>
@@ -1663,7 +1828,7 @@ return (
                     <div key={item.id} className="inventory-item-row" style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid rgba(10,31,61,.18)', marginBottom: '10px', flexWrap: 'wrap', gap: '10px', boxSizing: 'border-box', width: '100%'}}>
                       <div style={{minWidth: 0, flex: 1}}>
                         <strong style={{wordBreak: 'break-word'}}>{item.item_name}</strong> <span style={{fontSize: '11px', color: '#3b4a63', wordBreak: 'break-word'}}>({item.installer_name})</span>
-                        <div style={{fontSize: '10px', color: '#12305a', fontFamily: 'monospace', marginTop: '3px', wordBreak: 'break-word'}}>Code: {item.id} | Price: <strong>₱{item.price}</strong></div>
+                        <div style={{fontSize: '10px', color: 'var(--navy-2)', fontFamily: 'monospace', marginTop: '3px', wordBreak: 'break-word'}}>Code: {item.id} | Price: <strong>₱{item.price}</strong></div>
                       </div>
                       <div className="inventory-actions" style={{display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap'}}>
                         <span style={{fontSize: '11px', whiteSpace: 'nowrap'}}>Slots: <strong>{item.quantity}</strong></span>
@@ -1671,7 +1836,7 @@ return (
                           <div style={{display: 'flex', gap: '5px', alignItems: 'center', flexWrap: 'wrap'}}>
                             <button onClick={() => handleInstallerQuantityChange(item.id, -1)} style={{padding: '6px 10px', cursor: 'pointer', borderRadius: '4px', border: '1px solid rgba(10,31,61,.18)', background: '#fff'}}>-</button>
                             <button onClick={() => handleInstallerQuantityChange(item.id, 1)} style={{padding: '6px 10px', cursor: 'pointer', borderRadius: '4px', border: '1px solid rgba(10,31,61,.18)', background: '#fff'}}>+</button>
-                            <button onClick={() => handleInstallerPriceChange(item.id, item.price)} style={{fontSize: '9px', padding: '8px 10px', background: '#12305a', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'}}>Edit Price</button>
+                            <button onClick={() => handleInstallerPriceChange(item.id, item.price)} style={{fontSize: '9px', padding: '8px 10px', background: 'var(--navy-2)', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'}}>Edit Price</button>
                             <button onClick={() => handleDeleteInstallerItem(item.id, item.item_name)} className="btn-delete" style={{fontSize: '9px', padding: '8px 10px', background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '6px', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'}}>Delete</button>
                           </div>
                         )}
@@ -1694,7 +1859,7 @@ return (
       
       {/* Intestazione fissa del Modale */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', borderBottom: '1px solid rgba(10,31,61,.12)', paddingBottom: '10px' }}>
-        <h3 style={{ fontSize: '15px', color: '#0a1f3d', margin: 0, fontWeight: 900, fontFamily: 'monospace' }}>📋 INCOMING CUSTOMER LEADS POOL</h3>
+        <h3 style={{ fontSize: '15px', color: 'var(--navy)', margin: 0, fontWeight: 900, fontFamily: 'monospace' }}>📋 INCOMING CUSTOMER LEADS POOL</h3>
         <button 
           onClick={() => setShowNotificationsModal(false)}
           style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer', fontSize: '11px' }}
@@ -1789,7 +1954,7 @@ return (
           return (
             <div key={lead.id} className="lead-card" style={{ border: '1px solid rgba(10,31,61,.18)', padding: '12px', borderRadius: '10px', marginBottom: '15px', background: '#fbf8f1', boxSizing: 'border-box', width: '100%' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
-                <div style={{ fontSize: '10px', color: '#0891b2', fontWeight: 900, fontFamily: 'monospace' }}>TX: {lead.id?.split('-')[0].toUpperCase()}</div>
+                <div style={{ fontSize: '10px', color: 'var(--cyan-d)', fontWeight: 900, fontFamily: 'monospace' }}>TX: {lead.id?.split('-')[0].toUpperCase()}</div>
                 
                 <button
                   onClick={() => {
@@ -1829,7 +1994,7 @@ const renderThumbnails = (arr, label) => {
                   if (!arr || arr.length === 0) return null;
                   return (
                     <div style={{ marginTop: '6px' }}>
-                      <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#0891b2' }}>{label}:</span>
+                      <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--cyan-d)' }}>{label}:</span>
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '3px' }}>
                         {arr.map((imgSrc, idx) => (
                           <a 
@@ -1868,7 +2033,7 @@ const renderThumbnails = (arr, label) => {
 
                 return (
                   <div style={{ background: '#f7f2e8', padding: '10px', borderRadius: '6px', marginBottom: '12px', border: '1px solid rgba(10,31,61,.12)', boxSizing: 'border-box' }}>
-                    <p style={{ margin: '0 0 6px 0', fontSize: '10px', fontWeight: 'bold', color: '#0a1f3d' }}>📸 Site Survey Photos (Click to view):</p>
+                    <p style={{ margin: '0 0 6px 0', fontSize: '10px', fontWeight: 'bold', color: 'var(--navy)' }}>📸 Site Survey Photos (Click to view):</p>
                     {renderThumbnails(mdpList, 'MDP Panel')}
                     {renderThumbnails(houseList, 'House / Roof')}
                     {renderThumbnails(meterList, 'Electric Meter')}
@@ -1904,14 +2069,14 @@ const renderThumbnails = (arr, label) => {
                   </div>
                 </div>
               ) : !isProposalSaved ? (
-                <div style={{ background: '#e1f4f7', border: '1px solid #12305a', padding: '12px', borderRadius: '8px', boxSizing: 'border-box' }}>
+                <div style={{ background: 'var(--cyan-soft)', border: '1px solid var(--navy-2)', padding: '12px', borderRadius: '8px', boxSizing: 'border-box' }}>
                   {leadActions[lead.id] === 'accepting' && (
                     <div className="lead-sync-note">✓ Availability recorded - preparing your proposal form</div>
                   )}
-                  <span style={{ fontSize: '11px', fontWeight: 900, color: '#12305a', display: 'block', marginBottom: '10px', wordBreak: 'break-word' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 900, color: 'var(--navy-2)', display: 'block', marginBottom: '10px', wordBreak: 'break-word' }}>
                     📜 COMPLIANCE & PRICING FORM (Required before submission)
                   </span>
-                  <div style={{ marginBottom: '10px', padding: '8px', borderRadius: '6px', background: '#fff', border: '1px solid rgba(10,31,61,.16)', fontSize: '10px', fontWeight: 800, color: '#12305a' }}>
+                  <div style={{ marginBottom: '10px', padding: '8px', borderRadius: '6px', background: '#fff', border: '1px solid rgba(10,31,61,.16)', fontSize: '10px', fontWeight: 800, color: 'var(--navy-2)' }}>
                     TAX PROFILE: {taxProfile.vatRegistered ? `VAT REGISTERED (${taxProfile.vatRate}%)` : 'NON-VAT'} · PRICE MODE: {taxProfile.pricesIncludeTax ? 'TAX INCLUDED' : 'TAX EXCLUDED'}
                   </div>
 
@@ -1993,11 +2158,23 @@ const renderThumbnails = (arr, label) => {
                     </div>
                   )}
 
+                  <div style={{ marginTop: '12px' }}><label style={{ display: 'block', marginBottom: '8px', fontSize: '11px', fontWeight: 'bold' }}>Proposal description
+<textarea maxLength={4000} rows={3} value={currentInput.proposal_description ?? myProposal?.proposal_description ?? ''} onChange={e => handleQuoteInputChange(lead.id, 'proposal_description', e.target.value)} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} /></label>
+<label style={{ display: 'block', marginBottom: '8px', fontSize: '11px', fontWeight: 'bold' }}>Included in this proposal
+<textarea maxLength={4000} rows={3} value={currentInput.inclusions ?? myProposal?.inclusions ?? ''} onChange={e => handleQuoteInputChange(lead.id, 'inclusions', e.target.value)} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} /></label>
+<label style={{ display: 'block', marginBottom: '8px', fontSize: '11px', fontWeight: 'bold' }}>Excluded from this proposal
+<textarea maxLength={4000} rows={3} value={currentInput.exclusions ?? myProposal?.exclusions ?? ''} onChange={e => handleQuoteInputChange(lead.id, 'exclusions', e.target.value)} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} /></label>
+<label style={{ display: 'block', marginBottom: '8px', fontSize: '11px', fontWeight: 'bold' }}>Proposal valid until
+<input type="date" value={currentInput.valid_until ?? myProposal?.valid_until ?? ''} onChange={e => handleQuoteInputChange(lead.id, 'valid_until', e.target.value)} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} /></label>
+<label style={{ display: 'block', marginBottom: '8px', fontSize: '11px', fontWeight: 'bold' }}>Special conditions
+<textarea maxLength={4000} rows={3} value={currentInput.special_conditions ?? myProposal?.special_conditions ?? ''} onChange={e => handleQuoteInputChange(lead.id, 'special_conditions', e.target.value)} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} /></label>
+{entityType === 'provider' && (<label style={{ display: 'block', marginBottom: '8px', fontSize: '11px', fontWeight: 'bold' }}>Equipment warranty
+<textarea maxLength={4000} rows={3} value={currentInput.equipment_warranty ?? myProposal?.equipment_warranty ?? ''} onChange={e => handleQuoteInputChange(lead.id, 'equipment_warranty', e.target.value)} style={{ width: '100%', padding: '6px', boxSizing: 'border-box' }} /></label>)}</div>
                   <button
                     onClick={() => saveDetailedQuotation(lead.id, entityType)}
                     disabled={Boolean(savingLeadIds[lead.id])}
                     aria-busy={Boolean(savingLeadIds[lead.id])}
-                    style={{ background: '#12305a', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 900, fontSize: '11px', cursor: savingLeadIds[lead.id] ? 'wait' : 'pointer', width: '100%', marginTop: '12px', boxSizing: 'border-box' }}
+                    style={{ background: 'var(--navy-2)', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 900, fontSize: '11px', cursor: savingLeadIds[lead.id] ? 'wait' : 'pointer', width: '100%', marginTop: '12px', boxSizing: 'border-box' }}
                   >
                     {savingLeadIds[lead.id] ? 'SAVING PROPOSAL…' : '💾 SAVE & LOCK PROPOSAL'}
                   </button>
@@ -2021,3 +2198,4 @@ const renderThumbnails = (arr, label) => {
  )}
  </div>
 )}
+

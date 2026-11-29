@@ -7,6 +7,14 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import AZPHURFundingOptionsPanel from './AZPHUR_FundingOptionsPanel';
 
+
+function proposalPresentationHTML(proposal: any, provider: boolean) {
+  const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => entities[c]).replace(/\r?\n/g, '<br/>');
+  const fields = [['partner_description','About this partner'],['proposal_description','Proposed solution'],['inclusions','Included'],['exclusions','Excluded'],['valid_until','Proposal valid until'],['special_conditions','Special conditions'], ...(provider ? [['equipment_warranty','Equipment warranty']] : [])];
+  return fields.filter(([key]) => String(proposal?.[key] ?? '').trim()).map(([key,label]) => '<div style="margin:12px 0;overflow-wrap:anywhere;page-break-inside:avoid"><strong>' + label + '</strong><div>' + escape(proposal[key]) + '</div></div>').join('');
+}
+
 export default function SolarQuoteMarketplacePage() {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
@@ -456,44 +464,16 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
         const cleanName = cleanNameOrMilestone || (isProv ? q.partner_accepted_by : q.installer_accepted_by) || '';
         const normalizedEntityName = String(Array.isArray(cleanName) ? cleanName[0] : cleanName).toLowerCase().replace(/[\s_-]/g, '').trim();
 
-        // Recupero email dalla whitelist corretta (CORRETTO TYPECAST)
-        let partnerEmail = 'N/A';
-        try {
-          const whitelistTable = isProv ? 'provider_whitelist' : 'installers_whitelist';
-          const nameColumn = isProv ? 'provider_name' : 'installer_name';
-          
-          const { data: whiteData } = await supabase
-            .from(whitelistTable)
-            .select(`email, ${nameColumn}`);
-
-          if (whiteData) {
-            const matchedPartner = whiteData.find((w: any) => 
-              String(w[nameColumn] || '').toLowerCase().replace(/[\s_-]/g, '').trim() === normalizedEntityName
-            );
-            if (matchedPartner?.email) {
-              partnerEmail = matchedPartner.email;
-            }
-          }
-        } catch (e) {
-          console.warn("Could not fetch whitelist email:", e);
-        }
-
-        // Recupero dati proposta dalla tabella specifica del partner
-        let partnerData = null;
-        const proposalTable = isProv ? 'provider_proposals' : 'installer_proposals';
-        
-        const { data: proposalsList } = await supabase
-          .from(proposalTable)
-          .select('*')
-          .eq('lead_id', q.id);
-
-        if (proposalsList && proposalsList.length > 0) {
-          partnerData = proposalsList.find((p: any) => {
-            const pName = (p.entity_name || p.provider_name || p.installer_name || p.name || '').toLowerCase().replace(/[\s_-]/g, '').trim();
-            return pName === normalizedEntityName;
-          }) || proposalsList[0];
-        }
-
+        const { data: authData } = await supabase.auth.getSession();
+        if (!authData.session) throw new Error('Please sign in to download your proposal.');
+        const params = new URLSearchParams({ action: 'get_proposal', lead_id: q.id, entity_type: type, entity_name: parseEntityName(cleanName) });
+        const response = await fetch('/api/v1/solar-leads?' + params.toString(), {
+          headers: { Authorization: 'Bearer ' + authData.session.access_token }, cache: 'no-store'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.proposal) throw new Error(result.error || 'Unable to load this proposal.');
+        const partnerData = result.proposal;
+        const partnerEmail = result.partner_email || 'N/A';
         let pdfData: any = {};
         try {
           pdfData = typeof q.quote_pdf_data === 'string' ? JSON.parse(q.quote_pdf_data) : (q.quote_pdf_data || {});
@@ -545,6 +525,7 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
                 <p style="margin: 0;"><strong>LABOR COST:</strong> ₱${laborCost.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
               `}
 
+              ${proposalPresentationHTML(partnerData, isProv)}
               <p style="margin: 8px 0 0 0; font-weight: bold; color: ${isProv ? '#0891b2' : '#166534'};">STATUS: Official Claimed Proposal</p>
             </div>
 
@@ -2016,3 +1997,4 @@ const handleDownloadPDF = async (q: any, type: 'provider' | 'installer', cleanNa
   </div>
 );
 }
+

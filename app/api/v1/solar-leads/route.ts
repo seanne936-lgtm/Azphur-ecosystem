@@ -111,6 +111,33 @@ export async function GET(request: Request) {
     if (!user) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
 
     const { searchParams } = new URL(request.url);
+    if (searchParams.get('action') === 'get_proposal') {
+      const leadId = searchParams.get('lead_id');
+      const type = searchParams.get('entity_type');
+      const name = searchParams.get('entity_name') || '';
+      if (!leadId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId) || (type !== 'provider' && type !== 'installer') || !name.trim() || name.length > 500) {
+        return NextResponse.json({ error: 'Invalid proposal request.' }, { status: 400 });
+      }
+      const { data: lead, error: leadError } = await supabase.from('leads')
+        .select('customer_email, quote_details').eq('id', leadId).maybeSingle();
+      if (leadError) return NextResponse.json({ error: 'Unable to load proposal.' }, { status: 500 });
+      const ownEmails = [lead?.customer_email, lead?.quote_details?.email]
+        .filter((value): value is string => typeof value === 'string')
+        .map(value => value.trim().toLowerCase());
+      if (!lead || (!ownEmails.includes(user.email) && !isAdmin(user.email))) {
+        return NextResponse.json({ error: 'Proposal not found.' }, { status: 404 });
+      }
+      const table = type === 'provider' ? 'provider_proposals' : 'installer_proposals';
+      const { data: proposals, error: proposalError } = await supabase.from(table).select('*').eq('lead_id', leadId);
+      if (proposalError) return NextResponse.json({ error: 'Unable to load proposal.' }, { status: 500 });
+      const matches = (proposals || []).filter(p => normalizeEntityName(p.entity_name) === normalizeEntityName(name));
+      if (matches.length !== 1) return NextResponse.json({ error: 'The selected partner proposal is not available yet.' }, { status: 404 });
+      const proposal = matches[0];
+      const whitelist = type === 'provider' ? 'partner_whitelist' : 'installers_whitelist';
+      const nameColumn = type === 'provider' ? 'provider_name' : 'installer_name';
+      const { data: contact } = await supabase.from(whitelist).select('email').eq(nameColumn, proposal.entity_name).maybeSingle();
+      return NextResponse.json({ success: true, proposal, partner_email: contact?.email || '' }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     const email = searchParams.get('email');
     const userId = searchParams.get('user_id');
 
@@ -599,6 +626,21 @@ export async function PATCH(request: Request) {
 
     if (action === 'save_quotation') {
       const cleanEntityName = partnerIdentity!.name;
+      const presentation: Record<string, string | null> = {};
+      for (const key of ["proposal_description","inclusions","exclusions","valid_until","special_conditions","equipment_warranty"]) {
+        if (key === 'equipment_warranty' && entity_type !== 'provider') continue;
+        if (!Object.prototype.hasOwnProperty.call(body, key)) continue;
+        if (typeof body[key] !== 'string' || body[key].length > 4000) return NextResponse.json({ error: 'Invalid proposal field: ' + key }, { status: 400 });
+        const value = body[key].trim();
+        if (key === 'valid_until' && value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) return NextResponse.json({ error: 'Invalid proposal validity date.' }, { status: 400 });
+        presentation[key] = value || null;
+      }
+      if (Object.keys(presentation).length) {
+        const table = entity_type === 'provider' ? 'partner_whitelist' : 'installers_whitelist';
+        const { data: profile, error: profileError } = await supabase.from(table).select('partner_description').eq('email', partnerIdentity!.email).maybeSingle();
+        if (profileError) return NextResponse.json({ error: 'Unable to read partner presentation.' }, { status: 500 });
+        presentation.partner_description = profile?.partner_description || null;
+      }
 
       const normalizedVatRegistered = vat_registered === true || vat_registered === 'true';
       const normalizedPricesIncludeTax = prices_include_tax === true || prices_include_tax === 'true';
@@ -635,6 +677,7 @@ export async function PATCH(request: Request) {
         };
       }
 
+      Object.assign(proposalPayload, presentation);
       const { error: propError } = await supabase
         .from(targetTable)
         .upsert(proposalPayload, { onConflict: 'lead_id,entity_name' });
@@ -1073,3 +1116,4 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
+
